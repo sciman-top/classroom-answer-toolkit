@@ -5,6 +5,17 @@ import { writeTextFileAtomic } from "../atomic-write.mjs";
 import { isDirectInvocation, parseArgvFlags, readJsonFile, repositoryRoot as repoRoot } from "../shared.mjs";
 
 const assembliesRoot = path.join(repoRoot, "prompts", "specs", "assemblies");
+const specsRoot = path.dirname(assembliesRoot);
+
+function assertInside(root, candidate, label) {
+  const rootPath = path.resolve(root);
+  const candidatePath = path.resolve(candidate);
+  const relative = path.relative(rootPath, candidatePath);
+  if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+    throw new Error(`${label} must remain inside ${rootPath}: ${candidatePath}`);
+  }
+  return candidatePath;
+}
 
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
@@ -35,11 +46,11 @@ function listAssemblyFiles() {
 }
 
 function resolveAssemblyFile(assemblyRef) {
-  if (!assemblyRef) {
+  if (!assemblyRef || /[\\/]/u.test(assemblyRef) || path.isAbsolute(assemblyRef)) {
     return null;
   }
 
-  const directPath = path.join(assembliesRoot, `${assemblyRef}.json`);
+  const directPath = assertInside(assembliesRoot, path.join(assembliesRoot, `${assemblyRef}.json`), "assembly");
   if (fs.existsSync(directPath)) {
     return directPath;
   }
@@ -153,18 +164,19 @@ function buildEntryContent(assemblyPath, assembly, entryMarkdown, sourceLayers) 
 // function makes outputVersion the single version carrier a bump has to edit.
 export function deriveAssemblyOutputPaths(assembly, assemblyDir) {
   const stem = `试卷参考答案交付规范-${assembly.subjectLabel}`;
-  const compiledDir = path.join(assemblyDir, "..", "compiled");
+  const compiledDir = assertInside(path.join(assemblyDir, "..", "compiled"), path.join(assemblyDir, "..", "compiled"), "compiled output");
   return {
-    fullOutputPath: path.join(compiledDir, `${stem}-完整版-${assembly.outputVersion}.md`),
-    entryOutputPath: path.join(compiledDir, `${stem}-调用版-${assembly.outputVersion}.md`)
+    fullOutputPath: assertInside(compiledDir, path.join(compiledDir, `${stem}-完整版-${assembly.outputVersion}.md`), "full output"),
+    entryOutputPath: assertInside(compiledDir, path.join(compiledDir, `${stem}-调用版-${assembly.outputVersion}.md`), "entry output")
   };
 }
 
 export function generateAssemblyOutputs(assemblyFilePath) {
   const assembly = readJsonFile(assemblyFilePath);
   const assemblyDir = path.dirname(assemblyFilePath);
+  const sourceRoot = path.dirname(assemblyDir);
   const sourceLayers = (assembly.sourceLayers ?? []).map((layer) => {
-    const absolutePath = path.resolve(assemblyDir, layer.path);
+    const absolutePath = assertInside(sourceRoot, path.resolve(assemblyDir, layer.path), "source layer");
     return {
       ...layer,
       absolutePath,
@@ -172,7 +184,7 @@ export function generateAssemblyOutputs(assemblyFilePath) {
     };
   });
 
-  const entrySourcePath = path.resolve(assemblyDir, assembly.entrySource);
+  const entrySourcePath = assertInside(sourceRoot, path.resolve(assemblyDir, assembly.entrySource), "entry source");
   const entrySourceMarkdown = fs.readFileSync(entrySourcePath, "utf8");
   assertEntrySourceVersion(assembly, entrySourceMarkdown, entrySourcePath);
   const fullContent = buildFullContent(assemblyFilePath, assembly, sourceLayers);

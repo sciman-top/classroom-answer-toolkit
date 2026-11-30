@@ -14,6 +14,6 @@
     "test:answer": "node --test answer-request.test.mjs answer-request.e2e.test.mjs gateway-runtime.test.mjs recovery-reconciler.test.mjs validate-config.inherit.test.mjs answer-diff-report.test.mjs"
   },
   "dependencies": {
-    "undici": "8.10.0"
+    "undici": "^8.12.4"
   }
 }
