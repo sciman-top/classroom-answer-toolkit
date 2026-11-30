@@ -6,7 +6,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { countMathRegions, exportAnswerDocx } from "./export-answer-docx.mjs";
+import { unzipSync } from "fflate";
+import { countMathRegions, expandAnswerGraphicMarkersForDocx, exportAnswerDocx } from "./export-answer-docx.mjs";
 
 const scriptPath = fileURLToPath(import.meta.url);
 const tempRoot = path.join(os.tmpdir(), "export-answer-docx-test");
@@ -93,6 +94,58 @@ test("DOCX export refuses to overwrite source and reference files", () => {
     assert.equal(fs.readFileSync(markdownPath, "utf8"), "# source");
     assert.equal(fs.readFileSync(reference, "utf8"), "template");
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("exportAnswerDocx embeds controlled answer graphics and sets keepNext on lead-in paragraph", { skip: hasPandoc() ? false : "pandoc not on PATH" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "docx-graphic-"));
+  try {
+    // 1x1 valid PNG
+    const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const imagePath = path.join(dir, "q13-answer.png");
+    fs.writeFileSync(imagePath, Buffer.from(pngBase64, "base64"));
+    const placementPath = path.join(dir, "q13-placement.json");
+    fs.writeFileSync(placementPath, JSON.stringify({
+      schemaVersion: "1.0",
+      kind: "placed-answer-graphic",
+      placedGraphicId: "q13-1-placed",
+      graphicId: "Q13(2)答图",
+      artifactId: "q13-1",
+      questionRef: "13(2)",
+      placementMode: "inline-medium",
+      targetBlock: "13(2)",
+      figureWidthMm: 110,
+      captionMode: "none",
+      pageBreakPolicy: "avoid",
+      previewPath: "q13-answer.png"
+    }), "utf8");
+    const markdownPath = path.join(dir, "带图答案.md");
+    const outputPath = path.join(dir, "带图答案.docx");
+    const md = [
+      "# 物理试卷参考答案",
+      "",
+      "13. （2）如答图所示，$s=2\\,\\mathrm{m}$。",
+      "",
+      "<!-- answer-graphic: q13-placement.json -->",
+      ""
+    ].join("\n");
+    fs.writeFileSync(markdownPath, md, "utf8");
+
+    const expanded = expandAnswerGraphicMarkersForDocx(md, markdownPath);
+    assert.equal(expanded.graphicCount, 1);
+    assert.match(expanded.expanded, /\{width=110mm\}/);
+
+    const result = exportAnswerDocx({ markdownPath, outputPath });
+    assert.equal(result.mathReport.actual, 1);
+    assert.equal(result.imageReport.actual, 1);
+    assert.equal(result.imageReport.controlledGraphics, 1);
+
+    const files = unzipSync(fs.readFileSync(outputPath));
+    const docXml = Buffer.from(files["word/document.xml"]).toString("utf8");
+    assert.match(docXml, /<w:keepNext\s*\/>/, "lead-in paragraph before graphic must have keepNext");
+    assert.ok(Object.keys(files).some((k) => k.startsWith("word/media/")), "DOCX must embed lossless media");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("module is importable without side effects", () => {

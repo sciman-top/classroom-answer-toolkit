@@ -5,6 +5,7 @@ import { validateValueAgainstSchema } from "../rule-compiler/schema-validator.mj
 import { loadRequiredResolvedSnapshot } from "./lib/runtime-config.mjs";
 
 const defaultSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "delivery-manifest.schema.json");
+const snapshotSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "snapshot.schema.json");
 const placedAnswerGraphicSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "placed-answer-graphic.schema.json");
 
 function parseArgs(argv) {
@@ -341,6 +342,10 @@ function validateReferencedSnapshot(errors, manifest, manifestDir) {
   } catch (error) {
     errors.push(error instanceof Error ? error.message : `Resolved snapshot is not valid JSON: ${snapshotPath}`);
     return;
+  }
+
+  for (const schemaError of validateValueAgainstSchema(snapshot, snapshotSchemaPath)) {
+    errors.push(`snapshot schema: ${schemaError}`);
   }
 
   const snapshotId = snapshot.snapshotId;
