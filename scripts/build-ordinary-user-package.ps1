@@ -63,6 +63,56 @@ function Resolve-IsccPath {
     return [IO.Path]::GetFullPath($match)
 }
 
+function Invoke-ApprovedNodeDownload {
+    param(
+        [Parameter(Mandatory = $true)][uri]$UriValue,
+        [Parameter(Mandatory = $true)][string]$TargetPath,
+        [Parameter(Mandatory = $true)][long]$ExactBytes
+    )
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    $deadline = [Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(300))
+    $created = $false
+    try {
+        $current = $UriValue
+        for ($hop = 0; $hop -le 5; $hop++) {
+            if ($current.Scheme -ne "https" -or $current.Host.ToLowerInvariant() -ne "nodejs.org") {
+                throw "Node runtime download redirect escaped nodejs.org: $current"
+            }
+            $response = $client.GetAsync($current, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $deadline.Token).GetAwaiter().GetResult()
+            if ($response.StatusCode -in @([Net.HttpStatusCode]::MovedPermanently, [Net.HttpStatusCode]::Found, [Net.HttpStatusCode]::SeeOther, [Net.HttpStatusCode]::TemporaryRedirect, [Net.HttpStatusCode]::PermanentRedirect)) {
+                if ($hop -ge 5 -or $null -eq $response.Headers.Location) { throw "Too many or invalid Node runtime redirects." }
+                $current = if ($response.Headers.Location.IsAbsoluteUri) { $response.Headers.Location } else { [uri]::new($current, $response.Headers.Location) }
+                continue
+            }
+            [void]$response.EnsureSuccessStatusCode()
+            if ($null -ne $response.Content.Headers.ContentLength -and $response.Content.Headers.ContentLength -ne $ExactBytes) { throw "Node runtime Content-Length mismatch." }
+            $source = $response.Content.ReadAsStreamAsync($deadline.Token).GetAwaiter().GetResult()
+            $destination = [IO.File]::Open($TargetPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+            $created = $true
+            $buffer = [byte[]]::new(131072)
+            [long]$total = 0
+            while (($read = $source.ReadAsync($buffer, 0, $buffer.Length, $deadline.Token).GetAwaiter().GetResult()) -gt 0) {
+                $total += $read
+                if ($total -gt $ExactBytes) { throw "Node runtime exceeds expected size." }
+                $destination.Write($buffer, 0, $read)
+            }
+            $destination.Dispose()
+            if ($total -ne $ExactBytes) { throw "Node runtime byte length mismatch. expected=$ExactBytes actual=$total" }
+            return
+        }
+        throw "Node runtime redirect limit exceeded."
+    }
+    catch {
+        if ($created) { Remove-Item -LiteralPath $TargetPath -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+    finally {
+        $deadline.Dispose(); $client.Dispose(); $handler.Dispose()
+    }
+}
+
 function Write-RuntimeManifest {
     param(
         [Parameter(Mandatory = $true)][ValidateSet("installer", "portable")][string]$DistributionMode,
@@ -233,7 +283,7 @@ try {
     if ($nodeArchiveUri.Scheme -ne "https" -or $nodeArchiveUri.Host.ToLowerInvariant() -ne "nodejs.org") {
         throw "Node runtime archive must come from the official HTTPS host nodejs.org: $nodeArchiveUri"
     }
-    Invoke-WebRequest -UseBasicParsing -Uri $nodeArchiveUri -OutFile $nodeArchivePath -TimeoutSec 300
+    Invoke-ApprovedNodeDownload -UriValue $nodeArchiveUri -TargetPath $nodeArchivePath -ExactBytes ([int64]$dependencies.node.expectedBytes)
     $nodeHash = Get-FileSha256 -PathValue $nodeArchivePath
     if ($nodeHash -ne ([string]$dependencies.node.sha256).ToLowerInvariant()) {
         throw "Node runtime archive SHA-256 mismatch. Expected $($dependencies.node.sha256), got $nodeHash."

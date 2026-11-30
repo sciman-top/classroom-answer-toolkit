@@ -94,7 +94,7 @@ if ($Mode -eq "Full") {
             throw ("Eval dataset not found for {0}: {1}" -f $selectedSubjectPack.AssetId, $selectedSubjectPack.EvalDatasetPath)
         }
         Invoke-GateStep ("answer-eval:{0}" -f $selectedSubjectPack.AssetId) {
-            & node tools/latex-renderer/eval-answer-fixtures.mjs --subject-pack $selectedSubjectPack.AssetId
+            & node (Join-Path $repoRoot "tools/latex-renderer/eval-answer-fixtures.mjs") --subject-pack $selectedSubjectPack.AssetId
         } ("Answer eval failed for {0}." -f $selectedSubjectPack.AssetId)
     }
 }
