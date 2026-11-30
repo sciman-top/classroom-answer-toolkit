@@ -25,6 +25,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _operationCancellation;
     private CancellationTokenSource? _healthRefreshCancellation;
     private bool _suppressHealthRefresh;
+    private bool _updatingDerivedOutputDirectory;
+    private bool _outputDirectoryUserCustomized;
     private int _healthRefreshVersion;
     private int _updateCheckInFlight;
 
@@ -155,7 +157,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
         => RunLiveWorkflowCommand.NotifyCanExecuteChanged();
 
     partial void OnSelectedWorkflowOutputDirectoryChanged(string value)
-        => RunLiveWorkflowCommand.NotifyCanExecuteChanged();
+    {
+        if (!_updatingDerivedOutputDirectory)
+        {
+            _outputDirectoryUserCustomized = true;
+        }
+        RunLiveWorkflowCommand.NotifyCanExecuteChanged();
+    }
 
     [RelayCommand]
     private void BrowseAnswerMarkdown()
@@ -188,11 +196,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
         SelectedSourcePdfPath = dialog.FileName;
-        if (string.IsNullOrWhiteSpace(SelectedWorkflowOutputDirectory))
+        if (!_outputDirectoryUserCustomized)
         {
-            SelectedWorkflowOutputDirectory = Path.Combine(
-                Path.GetDirectoryName(dialog.FileName) ?? string.Empty,
-                $"{Path.GetFileNameWithoutExtension(dialog.FileName)}-答案运行");
+            _updatingDerivedOutputDirectory = true;
+            try
+            {
+                SelectedWorkflowOutputDirectory = Path.Combine(
+                    Path.GetDirectoryName(dialog.FileName) ?? string.Empty,
+                    $"{Path.GetFileNameWithoutExtension(dialog.FileName)}-答案运行");
+            }
+            finally
+            {
+                _updatingDerivedOutputDirectory = false;
+            }
         }
     }
 
@@ -641,12 +657,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        _activityLog.AppendLine(normalized);
-        if (_activityLog.Length > MaxActivityLogCharacters)
+        lock (_activityLog)
         {
-            _activityLog.Remove(0, _activityLog.Length - MaxActivityLogCharacters);
+            _activityLog.AppendLine(normalized);
+            if (_activityLog.Length > MaxActivityLogCharacters)
+            {
+                _activityLog.Remove(0, _activityLog.Length - MaxActivityLogCharacters);
+            }
+            ActivityLog = _activityLog.ToString();
         }
-        ActivityLog = _activityLog.ToString();
     }
 
     public void Dispose()

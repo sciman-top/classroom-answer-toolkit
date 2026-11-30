@@ -777,10 +777,10 @@ public sealed class LocalToolchainOrchestrator : IToolchainOrchestrator
             throw new InvalidDataException(
                 BuildOutput(receiptValidation.StandardOutput, receiptValidation.StandardError));
         }
-        if (!root.GetProperty("kind").GetString()!.Equals(
+        if (!string.Equals(root.GetProperty("kind").GetString(),
                 "live-answer-workflow-run",
                 StringComparison.Ordinal)
-            || !root.GetProperty("status").GetString()!.Equals("succeeded", StringComparison.Ordinal))
+            || !string.Equals(root.GetProperty("status").GetString(), "succeeded", StringComparison.Ordinal))
         {
             throw new InvalidDataException("Workflow receipt does not record a succeeded live-answer-workflow-run.");
         }

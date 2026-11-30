@@ -675,69 +675,67 @@ public sealed class ReleaseUpdateService : IUpdateService, IDisposable
 
         public static bool IsTrusted(string filePath)
         {
-            var fileInfo = new WinTrustFileInfo(filePath);
-            var data = new WinTrustData(fileInfo);
+            var filePathPointer = Marshal.StringToCoTaskMemUni(filePath);
+            var fileInfo = new WinTrustFileInfoNative
+            {
+                StructureSize = (uint)Marshal.SizeOf<WinTrustFileInfoNative>(),
+                FilePath = filePathPointer,
+                FileHandle = IntPtr.Zero,
+                KnownSubject = IntPtr.Zero
+            };
+            var fileInfoPointer = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfoNative>());
+            Marshal.StructureToPtr(fileInfo, fileInfoPointer, false);
+            var data = new WinTrustDataNative
+            {
+                StructureSize = (uint)Marshal.SizeOf<WinTrustDataNative>(),
+                UIChoice = 2,
+                RevocationChecks = 0,
+                UnionChoice = 1,
+                FileInfo = fileInfoPointer,
+                ProviderFlags = 0x00000080
+            };
             try
             {
-                return WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, data) == 0;
+                return WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref data) == 0;
             }
             finally
             {
-                data.Dispose();
-                fileInfo.Dispose();
+                Marshal.FreeCoTaskMem(fileInfoPointer);
+                Marshal.FreeCoTaskMem(filePathPointer);
             }
         }
 
         [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
-        private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid actionId, WinTrustData data);
+        private static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid actionId, ref WinTrustDataNative data);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private sealed class WinTrustFileInfo : IDisposable
+        private struct WinTrustFileInfoNative
         {
-            private readonly IntPtr _filePath;
-            public uint StructureSize = (uint)Marshal.SizeOf<WinTrustFileInfo>();
+            public uint StructureSize;
             public IntPtr FilePath;
-            public IntPtr FileHandle = IntPtr.Zero;
-            public IntPtr KnownSubject = IntPtr.Zero;
-
-            public WinTrustFileInfo(string filePath)
-            {
-                _filePath = Marshal.StringToCoTaskMemUni(filePath);
-                FilePath = _filePath;
-            }
-
-            public void Dispose() => Marshal.FreeCoTaskMem(_filePath);
+            public IntPtr FileHandle;
+            public IntPtr KnownSubject;
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private sealed class WinTrustData : IDisposable
+        private struct WinTrustDataNative
         {
-            private readonly IntPtr _fileInfo;
-            public uint StructureSize = (uint)Marshal.SizeOf<WinTrustData>();
-            public IntPtr PolicyCallbackData = IntPtr.Zero;
-            public IntPtr SipClientData = IntPtr.Zero;
-            public uint UIChoice = 2; // WTD_UI_NONE
+            public uint StructureSize;
+            public IntPtr PolicyCallbackData;
+            public IntPtr SipClientData;
+            public uint UIChoice; // WTD_UI_NONE
             // WTD_REVOKE_NONE here on purpose: online revocation is enforced
             // via ProviderFlags (WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT).
             // Setting WTD_REVOKE_WHOLECHAIN instead crashed wintrust.dll on
             // malformed unsigned input (native AV), so do not "harden" this field.
-            public uint RevocationChecks = 0; // WTD_REVOKE_NONE
-            public uint UnionChoice = 1; // WTD_CHOICE_FILE
+            public uint RevocationChecks; // WTD_REVOKE_NONE
+            public uint UnionChoice; // WTD_CHOICE_FILE
             public IntPtr FileInfo;
-            public uint StateAction = 0;
-            public IntPtr StateData = IntPtr.Zero;
-            public string? UrlReference = null;
-            public uint ProviderFlags = 0x00000080; // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
-            public uint UIContext = 0;
-
-            public WinTrustData(WinTrustFileInfo fileInfo)
-            {
-                _fileInfo = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfo>());
-                Marshal.StructureToPtr(fileInfo, _fileInfo, false);
-                FileInfo = _fileInfo;
-            }
-
-            public void Dispose() => Marshal.FreeCoTaskMem(_fileInfo);
+            public uint StateAction;
+            public IntPtr StateData;
+            public IntPtr UrlReference;
+            public uint ProviderFlags; // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+            public uint UIContext;
         }
     }
 }
