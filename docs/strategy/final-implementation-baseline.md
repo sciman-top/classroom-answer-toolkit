@@ -3,19 +3,21 @@
 ## Canonical workflow
 
 ```text
-SourceExam
+SourceExam (PDF / DOCX)
+  -> DOCX dual-track: native XML/media parser + PDF conversion
   -> ordered page images
   -> Blind Candidate Markdown
   -> Visual Audit
-  -> optional Reference Review
+  -> optional Reference Review + lossless graphic extraction
+  -> exam-answer-ir.json (optional for PPTX)
   -> validator
-  -> PDF/review images
-  -> delivery-specific Snapshot + Delivery Manifest 1.1
+  -> 四件套交付：答案.md / 答案.pdf / 答案.docx (OMML + 无损答图) / 讲评课件.pptx (16:9 + OMML)
+  -> review images + delivery-specific Snapshot + Delivery Manifest 1.1
   -> Workflow Run Receipt
   -> optional Teacher Acceptance
 ```
 
-主链入口为 `scripts/run-live-answer-workflow.ps1`；AI 调用由 `tools/ai-gateway/answer-request.mjs` 承担；校验、排版、review 和 manifest 由 `tools/latex-renderer/` 承担。
+主链入口为 `scripts/run-live-answer-workflow.ps1`；AI 调用由 `tools/ai-gateway/answer-request.mjs` 承担；校验、排版、DOCX/PPTX 导出、review 和 manifest 由 `tools/latex-renderer/` 承担。
 
 ## Truth surfaces
 
