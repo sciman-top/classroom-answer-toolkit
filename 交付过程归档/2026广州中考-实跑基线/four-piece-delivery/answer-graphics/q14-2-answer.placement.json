@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "placed-answer-graphic",
+  "placedGraphicId": "q14-2-answer-placed",
+  "graphicId": "Q14(2)答图",
+  "artifactId": "q14-2-answer",
+  "questionRef": "14(2)",
+  "placementMode": "inline-small",
+  "targetBlock": "14(2)",
+  "figureWidthMm": 85,
+  "captionMode": "none",
+  "pageBreakPolicy": "avoid",
+  "previewPath": "q14-2-answer.png"
+}

@@ -1,0 +1,894 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "exam-answer-ir",
+  "generatedAt": "2026-11-27T08:13:50.808Z",
+  "examTitle": "2026年广州市初中学业水平考试",
+  "sourceExamPath": "D:\\CODE\\classroom-answer-toolkit\\习题\\2026广州中考.docx",
+  "answerMarkdownPath": "D:\\CODE\\classroom-answer-toolkit\\正式交付\\广州物理中考参考答案\\2026广州中考参考答案.md",
+  "referenceDocxPath": "D:\\CODE\\classroom-answer-toolkit\\习题\\2026广州中考（解析版）.docx",
+  "questionCount": 18,
+  "questions": [
+    {
+      "number": 1,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "C919客机使用复合材料将舱内噪声降至60 dB，这是改变了舱内噪声的",
+      "options": [
+        {
+          "label": "A",
+          "text": "频率"
+        },
+        {
+          "label": "B",
+          "text": "响度"
+        },
+        {
+          "label": "C",
+          "text": "音调"
+        },
+        {
+          "label": "D",
+          "text": "速度"
+        }
+      ],
+      "figures": [],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "B",
+        "leadText": "B",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 2,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "我国自主研制的\"人造太阳\"核聚变实验装置内，发生的核反应过程简化如图。反应生成的",
+      "options": [
+        {
+          "label": "A",
+          "text": "中子带正电"
+        },
+        {
+          "label": "B",
+          "text": "中子带负电"
+        },
+        {
+          "label": "C",
+          "text": "氦原子核有2个质子"
+        },
+        {
+          "label": "D",
+          "text": "氦原子核有4个质子"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image2.png",
+          "alt": "",
+          "widthIn": 2.57421697287839,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 319,
+          "heightPx": 161
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "C",
+        "leadText": "C",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 3,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "某仿生机器人骨架采用新材料，使其更加坚韧轻巧，这是因为该材料",
+      "options": [
+        {
+          "label": "A",
+          "text": "强度高，密度小"
+        },
+        {
+          "label": "B",
+          "text": "强度高，密度大"
+        },
+        {
+          "label": "C",
+          "text": "强度低，密度小"
+        },
+        {
+          "label": "D",
+          "text": "强度低，密度大"
+        }
+      ],
+      "figures": [],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "A",
+        "leadText": "A",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 4,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "如图是某新型电吹风的风路示意图，空气被吸进内部风道，由出气口高速喷出。图中各点风速大小满足，其中气体压强最大的是",
+      "options": [
+        {
+          "label": "A",
+          "text": "*a*点"
+        },
+        {
+          "label": "B",
+          "text": "*b*点"
+        },
+        {
+          "label": "C",
+          "text": "*c*点"
+        },
+        {
+          "label": "D",
+          "text": "*d*点"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image4.png",
+          "alt": "",
+          "widthIn": 1.5639337270341207,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 185,
+          "heightPx": 163
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "D",
+        "leadText": "D",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 5,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "某同学坐着滑草板从斜坡滑至水平面，每隔相等时间对该同学拍照一次，记录其在各时刻的位置如图。若水平面各处粗糙程度相同，则该同学和滑草板",
+      "options": [
+        {
+          "label": "A",
+          "text": "沿斜坡下滑时做匀速直线运动"
+        },
+        {
+          "label": "B",
+          "text": "沿斜坡下滑时所受重力越来越小"
+        },
+        {
+          "label": "C",
+          "text": "沿水平面继续滑行是由于惯性"
+        },
+        {
+          "label": "D",
+          "text": "沿水平面滑行时所受摩擦力越来越小"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image5.png",
+          "alt": "",
+          "widthIn": 2.9004286964129484,
+          "heightIn": 0.5905511811023622,
+          "widthPx": 388,
+          "heightPx": 79
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "C",
+        "leadText": "C",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 6,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "如图a，某房间墙面有一插座。现将小夜灯插在插座上，吸顶灯、小夜灯、插座与相线、中性线连接如图b。电路无故障，则",
+      "options": [
+        {
+          "label": "A",
+          "text": "断开开关，小夜灯不工作、吸顶灯工作"
+        },
+        {
+          "label": "B",
+          "text": "断开开关，小夜灯工作、吸顶灯不工作"
+        },
+        {
+          "label": "C",
+          "text": "闭合开关，小夜灯不工作、吸顶灯工作"
+        },
+        {
+          "label": "D",
+          "text": "闭合开关，小夜灯工作、吸顶灯不工作"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image6.png",
+          "alt": "",
+          "widthIn": 2.826055336832896,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 564,
+          "heightPx": 275
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "B",
+        "leadText": "B",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 7,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "某同学用甲球和乙球进行颠球训练。当两球离地高度相同时，两球的重力势能和动能大小比较如图，可知",
+      "options": [
+        {
+          "label": "A",
+          "text": "甲球质量更小"
+        },
+        {
+          "label": "B",
+          "text": "两球质量相等"
+        },
+        {
+          "label": "C",
+          "text": "甲球速度更小"
+        },
+        {
+          "label": "D",
+          "text": "两球速度相等"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image7.png",
+          "alt": "",
+          "widthIn": 2.390481189851269,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 314,
+          "heightPx": 181
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "C",
+        "leadText": "C",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 8,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "某款可计数的握力训练器结构如图。握、放把手带动线圈在磁场中运动产生电流，使得计数器计数。该握力训练器线圈中产生电流",
+      "options": [
+        {
+          "label": "A",
+          "text": "应用了电流的磁效应"
+        },
+        {
+          "label": "B",
+          "text": "应用了电流的热效应"
+        },
+        {
+          "label": "C",
+          "text": "原理与电动机相同"
+        },
+        {
+          "label": "D",
+          "text": "原理与发电机相同"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image8.png",
+          "alt": "",
+          "widthIn": 3.3231561679790027,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 376,
+          "heightPx": 147
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "D",
+        "leadText": "D",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 9,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "如图为某种手电筒的小灯泡，其前端相当于一个凸透镜，可以减小光的发散。灯丝S发出的两条光线经透镜折射的光路，可能正确的是",
+      "options": [
+        {
+          "label": "A",
+          "text": "B．"
+        },
+        {
+          "label": "C",
+          "text": "D．"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image9.png",
+          "alt": "",
+          "widthIn": 1.463902012248469,
+          "heightIn": 0.8661417322834646,
+          "widthPx": 120,
+          "heightPx": 71
+        },
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image10.png",
+          "alt": "",
+          "widthIn": 1.5921719160104988,
+          "heightIn": 0.984251968503937,
+          "widthPx": 165,
+          "heightPx": 102
+        },
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image11.png",
+          "alt": "",
+          "widthIn": 1.494948600174978,
+          "heightIn": 0.984251968503937,
+          "widthPx": 161,
+          "heightPx": 106
+        },
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image12.png",
+          "alt": "",
+          "widthIn": 1.276603237095363,
+          "heightIn": 0.984251968503937,
+          "widthPx": 131,
+          "heightPx": 101
+        },
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image13.png",
+          "alt": "",
+          "widthIn": 1.2965627734033245,
+          "heightIn": 0.984251968503937,
+          "widthPx": 137,
+          "heightPx": 104
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "D",
+        "leadText": "D",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 10,
+      "sectionTitle": "一、选择题",
+      "questionType": "choice",
+      "stem": "某同学在育苗棚中按图a连接电路，是定值电阻，电阻在不同温度下的阻值随湿度变化的曲线如图b。闭合开关，棚内环境",
+      "options": [
+        {
+          "label": "A",
+          "text": "温度不变、湿度增加时，电流表示数变大"
+        },
+        {
+          "label": "B",
+          "text": "温度不变、湿度增加时，电流表示数变小"
+        },
+        {
+          "label": "C",
+          "text": "湿度不变、温度升高时，电流表示数不变"
+        },
+        {
+          "label": "D",
+          "text": "湿度不变、温度升高时，电流表示数变小"
+        }
+      ],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image16.png",
+          "alt": "",
+          "widthIn": 3.1125524934383204,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 576,
+          "heightPx": 255
+        }
+      ],
+      "subQuestions": [],
+      "answer": {
+        "rawText": "A",
+        "leadText": "A",
+        "subAnswers": [],
+        "graphics": []
+      }
+    },
+    {
+      "number": 11,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（5分）如图a是某储液罐内雷达料位器的工作简图。探头发射的电磁波，经液面反射后被探头接收。通过记录电磁波往返时间，监测罐内液体余量。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image17.png",
+          "alt": "",
+          "widthIn": 4.456925853018372,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 813,
+          "heightPx": 237
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "探头发射电磁波的频段为，由图b可知该电磁波________（选填\"是\"\"不是\"）可见光；",
+          "answer": "不是。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "探头到罐底距离为10 m，若电磁波往返时间为，传播速度取，则罐内液面距罐底高度为________m；",
+          "answer": "$s_{\\text{往返}}=vt=3\\times10^8\\,\\mathrm{m/s}\\times4\\times10^{-8}\\,\\mathrm{s}=12\\,\\mathrm{m}$。\n探头到液面的距离为 $6\\,\\mathrm{m}$，液面距罐底高度为\n$h=10\\,\\mathrm{m}-6\\,\\mathrm{m}=4\\,\\mathrm{m}$。"
+        },
+        {
+          "label": "（3）",
+          "prompt": "液面下降，罐底受到的液体压强会________（选填\"变大\"，\"变小\"或\"不变\"），理由是：________。",
+          "answer": "变小；由 $p=\\rho gh$ 可知，液体密度不变，液面下降后罐底处液体深度减小。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）不是。\n（2）$s_{\\text{往返}}=vt=3\\times10^8\\,\\mathrm{m/s}\\times4\\times10^{-8}\\,\\mathrm{s}=12\\,\\mathrm{m}$。  \n探头到液面的距离为 $6\\,\\mathrm{m}$，液面距罐底高度为  \n$h=10\\,\\mathrm{m}-6\\,\\mathrm{m}=4\\,\\mathrm{m}$。  \n（3）变小；由 $p=\\rho gh$ 可知，液体密度不变，液面下降后罐底处液体深度减小。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "不是。"
+          },
+          {
+            "label": "（2）",
+            "text": "$s_{\\text{往返}}=vt=3\\times10^8\\,\\mathrm{m/s}\\times4\\times10^{-8}\\,\\mathrm{s}=12\\,\\mathrm{m}$。\n探头到液面的距离为 $6\\,\\mathrm{m}$，液面距罐底高度为\n$h=10\\,\\mathrm{m}-6\\,\\mathrm{m}=4\\,\\mathrm{m}$。"
+          },
+          {
+            "label": "（3）",
+            "text": "变小；由 $p=\\rho gh$ 可知，液体密度不变，液面下降后罐底处液体深度减小。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image34.png",
+            "questionRef": "11-1",
+            "figureWidthMm": 110,
+            "widthPx": 352,
+            "heightPx": 128
+          }
+        ]
+      }
+    },
+    {
+      "number": 12,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（6分）如图是渔业养殖中常用的一种增氧装置，质量为45 kg，*g*取10 N/kg。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image21.png",
+          "alt": "",
+          "widthIn": 3.0191108923884515,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 390,
+          "heightPx": 178
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "装置待机漂浮在淡水池中，所受浮力为________N；已知，装置排开水的体积为________；",
+          "answer": "$F_{\\text{浮}}=G=mg=45\\,\\mathrm{kg}\\times10\\,\\mathrm{N/kg}=450\\,\\mathrm{N}$。\n$V_{\\text{排}}=\\dfrac{F_{\\text{浮}}}{\\rho_{\\text{水}}g}=\\dfrac{450\\,\\mathrm{N}}{1.0\\times10^3\\,\\mathrm{kg/m^3}\\times10\\,\\mathrm{N/kg}}=0.045\\,\\mathrm{m^3}$。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "已知淡水密度小于海水密度，将装置从淡水池移到海水池后，仍保持待机漂浮。与淡水池中相比，\n\n①装置所受浮力________（选填\"变大\"\"变小\"或\"不变\"）；\n\n②装置排开水的体积________（选填\"变大\"，\"变小\"或\"不变\"），理由是：________。",
+          "answer": "①不变。②变小；漂浮时 $F_{\\text{浮}}=G$，海水密度较大，由 $F_{\\text{浮}}=\\rho gV_{\\text{排}}$ 可知排开水的体积变小。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）$F_{\\text{浮}}=G=mg=45\\,\\mathrm{kg}\\times10\\,\\mathrm{N/kg}=450\\,\\mathrm{N}$。\n$V_{\\text{排}}=\\dfrac{F_{\\text{浮}}}{\\rho_{\\text{水}}g}=\\dfrac{450\\,\\mathrm{N}}{1.0\\times10^3\\,\\mathrm{kg/m^3}\\times10\\,\\mathrm{N/kg}}=0.045\\,\\mathrm{m^3}$。  \n（2）①不变。②变小；漂浮时 $F_{\\text{浮}}=G$，海水密度较大，由 $F_{\\text{浮}}=\\rho gV_{\\text{排}}$ 可知排开水的体积变小。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "$F_{\\text{浮}}=G=mg=45\\,\\mathrm{kg}\\times10\\,\\mathrm{N/kg}=450\\,\\mathrm{N}$。\n$V_{\\text{排}}=\\dfrac{F_{\\text{浮}}}{\\rho_{\\text{水}}g}=\\dfrac{450\\,\\mathrm{N}}{1.0\\times10^3\\,\\mathrm{kg/m^3}\\times10\\,\\mathrm{N/kg}}=0.045\\,\\mathrm{m^3}$。"
+          },
+          {
+            "label": "（2）",
+            "text": "①不变。②变小；漂浮时 $F_{\\text{浮}}=G$，海水密度较大，由 $F_{\\text{浮}}=\\rho gV_{\\text{排}}$ 可知排开水的体积变小。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image46.png",
+            "questionRef": "12-1",
+            "figureWidthMm": 110,
+            "widthPx": 432,
+            "heightPx": 288
+          }
+        ]
+      }
+    },
+    {
+      "number": 13,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（5分）物理实验中常用放大法将微小变化放大，使实验现象易于观察。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image24.png",
+          "alt": "",
+          "widthIn": 0.9375109361329834,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 149,
+          "heightPx": 219
+        },
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image25.png",
+          "alt": "",
+          "widthIn": 1.8886996937882765,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 355,
+          "heightPx": 259
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "如图a，在两个相同的玻璃瓶中装满同种液体，瓶口的橡皮塞上分别插入粗细不同的硬吸管，制成两个温度计，其中________（选填\"甲\"\"乙\"）温度计对温度的反应更灵敏。",
+          "answer": "乙。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "如图b，激光笔发出的光经竖直放置的两平面镜反射后，射到光屏上的*P*点。\n\n①画出光路图；\n\n②在长木板上的*O*点放置重物后，木板发生微小形变，激光射到光屏上的点会________（选填\"上移\"\"下移\"）。",
+          "answer": "①从激光笔发出的光线先射向右侧平面镜，经右侧平面镜反射后射向左侧平面镜，再经左侧平面镜反射后射向光屏上的 P 点；各段光线上标出传播方向。\n②下移。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）乙。\n（2）①从激光笔发出的光线先射向右侧平面镜，经右侧平面镜反射后射向左侧平面镜，再经左侧平面镜反射后射向光屏上的 P 点；各段光线上标出传播方向。  \n②下移。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "乙。"
+          },
+          {
+            "label": "（2）",
+            "text": "①从激光笔发出的光线先射向右侧平面镜，经右侧平面镜反射后射向左侧平面镜，再经左侧平面镜反射后射向光屏上的 P 点；各段光线上标出传播方向。\n②下移。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image51.png",
+            "questionRef": "13-1",
+            "figureWidthMm": 110,
+            "widthPx": 1178,
+            "heightPx": 638
+          }
+        ]
+      }
+    },
+    {
+      "number": 14,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（5分）如图，用手端起一个餐盘并保持水平静止。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image26.png",
+          "alt": "",
+          "widthIn": 4.029761592300963,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 549,
+          "heightPx": 177
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "餐盘的重心在*C*点，画出餐盘所受重力*G*的示意图；",
+          "answer": "过 C 点竖直向下画带箭头的重力 $G$。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "餐盘可视为绕支点*O*转动的杠杆，拇指作用在*A*点的力沿竖直方向。\n\n①画出力及其力臂；\n\n②为了减小施加在*A*点的力，可将支点移到*B*点，理由是：________。\n\n**第15、16题结合题目要求，涉及计算的，应写出必要的文字说明、公式和重要演算步骤，只写出最后答案的不能得分；有数值计算的题，演算过程及结果都要在数字的后面写上正确的单位。**",
+          "answer": "①在 A 点竖直向下画力 $F_1$；过 O 点向 $F_1$ 的作用线作垂线，垂线段标为力臂 $l_1$。\n②根据杠杆平衡条件，重力 $G$ 不变，支点移至 B 点后，动力臂变大、阻力臂变小，故 $F_1$ 减小。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）过 C 点竖直向下画带箭头的重力 $G$。\n（2）①在 A 点竖直向下画力 $F_1$；过 O 点向 $F_1$ 的作用线作垂线，垂线段标为力臂 $l_1$。  \n②根据杠杆平衡条件，重力 $G$ 不变，支点移至 B 点后，动力臂变大、阻力臂变小，故 $F_1$ 减小。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "过 C 点竖直向下画带箭头的重力 $G$。"
+          },
+          {
+            "label": "（2）",
+            "text": "①在 A 点竖直向下画力 $F_1$；过 O 点向 $F_1$ 的作用线作垂线，垂线段标为力臂 $l_1$。\n②根据杠杆平衡条件，重力 $G$ 不变，支点移至 B 点后，动力臂变大、阻力臂变小，故 $F_1$ 减小。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image60.png",
+            "questionRef": "14-1",
+            "figureWidthMm": 110,
+            "widthPx": 724,
+            "heightPx": 247
+          },
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image61.png",
+            "questionRef": "14-2",
+            "figureWidthMm": 110,
+            "widthPx": 677,
+            "heightPx": 284
+          }
+        ]
+      }
+    },
+    {
+      "number": 15,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（12分）如图是带有电加热功能的太阳能热水器的结构简图。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image31.png",
+          "alt": "",
+          "widthIn": 2.468525809273841,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 335,
+          "heightPx": 187
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "集热器可以吸收太阳辐射能量，使水温升高。\n\n①这是将________能转化为________能，太阳能是________（选填\"可再生\"\"不可再生\"）能源；\n\n②热水器中水的质量为40 kg。某段时间内集热器接收到太阳辐射能量，使水温升高了25℃。已知，求该过程中热水器的能量转化效率。",
+          "answer": "①太阳能；内能；可再生。\n②$Q_{\\text{水吸}}=cm\\Delta t=40\\,\\mathrm{kg}\\times4.2\\times10^3\\,\\mathrm{J/(kg\\cdot{}^\\circ C)}\\times25\\,^\\circ\\mathrm{C}=4.2\\times10^6\\,\\mathrm{J}$。\n$\\eta=\\dfrac{Q_{\\text{水吸}}}{Q_{\\text{太阳}}}=\\dfrac{4.2\\times10^6\\,\\mathrm{J}}{8.4\\times10^6\\,\\mathrm{J}}=50\\%$。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "电加热器的额定电压为220 V，额定功率为3300 W。为保护电路，需安装空气开关，现有C10和C16两种规格的空气开关，C10所允许的最大电流是10 A，C16所允许的最大电流是16 A，通过计算说明应选用哪种空气开关。",
+          "answer": "$I=\\dfrac{P}{U}=\\dfrac{3300\\,\\mathrm{W}}{220\\,\\mathrm{V}}=15\\,\\mathrm{A}$。\n应选用 C16 规格的空气开关。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）①太阳能；内能；可再生。\n②$Q_{\\text{水吸}}=cm\\Delta t=40\\,\\mathrm{kg}\\times4.2\\times10^3\\,\\mathrm{J/(kg\\cdot{}^\\circ C)}\\times25\\,^\\circ\\mathrm{C}=4.2\\times10^6\\,\\mathrm{J}$。  \n$\\eta=\\dfrac{Q_{\\text{水吸}}}{Q_{\\text{太阳}}}=\\dfrac{4.2\\times10^6\\,\\mathrm{J}}{8.4\\times10^6\\,\\mathrm{J}}=50\\%$。  \n（2）$I=\\dfrac{P}{U}=\\dfrac{3300\\,\\mathrm{W}}{220\\,\\mathrm{V}}=15\\,\\mathrm{A}$。  \n应选用 C16 规格的空气开关。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "①太阳能；内能；可再生。\n②$Q_{\\text{水吸}}=cm\\Delta t=40\\,\\mathrm{kg}\\times4.2\\times10^3\\,\\mathrm{J/(kg\\cdot{}^\\circ C)}\\times25\\,^\\circ\\mathrm{C}=4.2\\times10^6\\,\\mathrm{J}$。\n$\\eta=\\dfrac{Q_{\\text{水吸}}}{Q_{\\text{太阳}}}=\\dfrac{4.2\\times10^6\\,\\mathrm{J}}{8.4\\times10^6\\,\\mathrm{J}}=50\\%$。"
+          },
+          {
+            "label": "（2）",
+            "text": "$I=\\dfrac{P}{U}=\\dfrac{3300\\,\\mathrm{W}}{220\\,\\mathrm{V}}=15\\,\\mathrm{A}$。\n应选用 C16 规格的空气开关。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image65.png",
+            "questionRef": "15-1",
+            "figureWidthMm": 110,
+            "widthPx": 200,
+            "heightPx": 112
+          }
+        ]
+      }
+    },
+    {
+      "number": 16,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（11分）如图为某跨学科实践小组制作的电动晾衣装置模型简图。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image34.png",
+          "alt": "",
+          "widthIn": 3.5163790463692037,
+          "heightIn": 1.3779527559055118,
+          "widthPx": 541,
+          "heightPx": 212
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "旋钮旋至OFF挡，电磁铁________（选填\"有\"\"无\"）磁性，钢丝绳被夹紧，晾衣杆悬停；",
+          "answer": "无。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "旋钮旋至Ⅰ挡，电流从________（选填\"*P*\"\"*Q*\"）点流入电动机，晾衣杆匀速下降；",
+          "answer": "P。"
+        },
+        {
+          "label": "（3）",
+          "prompt": "旋钮旋至Ⅱ挡，晾衣杆匀速上升。在某次操作中，晾衣杆匀速上升0.8 m，用时10 s。已知晾衣杆的重力为10 N，求钢丝绳对晾衣杆拉力所做的功和功率。",
+          "answer": "匀速上升，$F=G=10\\,\\mathrm{N}$。\n$W=Fs=10\\,\\mathrm{N}\\times0.8\\,\\mathrm{m}=8\\,\\mathrm{J}$。\n$P=\\dfrac{W}{t}=\\dfrac{8\\,\\mathrm{J}}{10\\,\\mathrm{s}}=0.8\\,\\mathrm{W}$。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）无。\n（2）P。  \n（3）匀速上升，$F=G=10\\,\\mathrm{N}$。  \n$W=Fs=10\\,\\mathrm{N}\\times0.8\\,\\mathrm{m}=8\\,\\mathrm{J}$。  \n$P=\\dfrac{W}{t}=\\dfrac{8\\,\\mathrm{J}}{10\\,\\mathrm{s}}=0.8\\,\\mathrm{W}$。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "无。"
+          },
+          {
+            "label": "（2）",
+            "text": "P。"
+          },
+          {
+            "label": "（3）",
+            "text": "匀速上升，$F=G=10\\,\\mathrm{N}$。\n$W=Fs=10\\,\\mathrm{N}\\times0.8\\,\\mathrm{m}=8\\,\\mathrm{J}$。\n$P=\\dfrac{W}{t}=\\dfrac{8\\,\\mathrm{J}}{10\\,\\mathrm{s}}=0.8\\,\\mathrm{W}$。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image72.png",
+            "questionRef": "16-1",
+            "figureWidthMm": 110,
+            "widthPx": 256,
+            "heightPx": 128
+          }
+        ]
+      }
+    },
+    {
+      "number": 17,
+      "sectionTitle": "二、非选择题",
+      "questionType": "experiment",
+      "stem": "（8分）某实验小组测量额定电压为2.5 V的小灯泡的电阻。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image35.png",
+          "alt": "",
+          "widthIn": 4.3039173228346455,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 785,
+          "heightPx": 237
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "实验步骤\n\n①按图a连接电路，要求滑片P向*B*端滑动时，灯泡变暗，则导线*K*端应与接线柱_____（选填\"*A*\"\"*B*\"）连接；\n\n②将滑动变阻器调至阻值最大，闭合开关，调节滑片P，观察到电流表示数有变化，电压表示数始终为0，排查发现是由导线1或2断路引起的，断路的应是导线________（选填\"1\"\"2\"）；\n\n③排除电路故障后，调节小灯泡两端电压为2.5 V，小灯泡正常工作，调节滑片P，使小灯泡两端电压逐次下降。当小灯泡两端电压为0.5 V时，电流表示数如图b为________A。测得各组数据如下表。\n\n--------------------------------------------------------------------------\n数据序号      1        2        3        4        5        6        7\n----------- -------- -------- -------- -------- -------- -------- --------\n电压*U*/V    2.5      2.1      1.7      1.3      0.9      0.5      0.1\n\n电流*I*/A    0.28     0.26     0.24     0.21     0.19              0.05\n--------------------------------------------------------------------------",
+          "answer": "①A。②1。\n③电流表选用 $0\\sim0.6\\,\\mathrm{A}$ 量程，每小格为 $0.02\\,\\mathrm{A}$，示数为 $0.16\\,\\mathrm{A}$。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "数据处理\n\n小灯泡正常工作时的阻值为________Ω（结果保留一位小数）；小灯泡正常工作时的阻值________（选填\"大于\"\"小于\"）其在0.5 V电压下的阻值。实验小组发现，小灯泡的阻值不是定值。",
+          "answer": "$R=\\dfrac{U}{I}=\\dfrac{2.5\\,\\mathrm{V}}{0.28\\,\\mathrm{A}}\\approx8.9\\,\\Omega$。\n大于。"
+        },
+        {
+          "label": "（3）",
+          "prompt": "实验拓展\n\n①实验小组还发现小灯泡工作时会发热，进而提出以下猜想：\n\n**猜想一：**灯丝温度一定时，灯丝两端电压越高，电阻越大；\n\n**猜想二：**灯丝两端电压一定时，灯丝温度越高，电阻越大。\n\n②将图c所示的已拆除灯罩的小灯泡接入原电路，保持其两端电压为0.5 V，用酒精灯对灯丝加热，发现电流表示数明显减小，以上实验操作是为了验证猜想________（选填\"一\"\"二\"），该猜想________（选填\"被验证\"\"被否定\"），另一猜想在上述操作中________（选填\"被验证\"\"被否定\"或\"无法验证\"）。",
+          "answer": "二；被验证；无法验证。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）①A。②1。\n③电流表选用 $0\\sim0.6\\,\\mathrm{A}$ 量程，每小格为 $0.02\\,\\mathrm{A}$，示数为 $0.16\\,\\mathrm{A}$。  \n（2）$R=\\dfrac{U}{I}=\\dfrac{2.5\\,\\mathrm{V}}{0.28\\,\\mathrm{A}}\\approx8.9\\,\\Omega$。  \n大于。  \n（3）二；被验证；无法验证。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "①A。②1。\n③电流表选用 $0\\sim0.6\\,\\mathrm{A}$ 量程，每小格为 $0.02\\,\\mathrm{A}$，示数为 $0.16\\,\\mathrm{A}$。"
+          },
+          {
+            "label": "（2）",
+            "text": "$R=\\dfrac{U}{I}=\\dfrac{2.5\\,\\mathrm{V}}{0.28\\,\\mathrm{A}}\\approx8.9\\,\\Omega$。\n大于。"
+          },
+          {
+            "label": "（3）",
+            "text": "二；被验证；无法验证。"
+          }
+        ],
+        "graphics": []
+      }
+    },
+    {
+      "number": 18,
+      "sectionTitle": "二、非选择题",
+      "questionType": "drawing",
+      "stem": "（8分）冷链物流公司常用干冰（固态二氧化碳）保存冷冻食品，某同学利用干冰开展了以下研究。",
+      "options": [],
+      "figures": [
+        {
+          "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\exam-media/media/image36.png",
+          "alt": "",
+          "widthIn": 4.0282841207349085,
+          "heightIn": 1.2992125984251968,
+          "widthPx": 555,
+          "heightPx": 179
+        }
+      ],
+      "subQuestions": [
+        {
+          "label": "（1）",
+          "prompt": "观察与干冰相关的物态变化\n\n如图a，干冰包装袋外会出现白霜，这是空气中的水蒸气________（选填\"凝固\"\"凝华\"）形成的，该过程要________（选填\"吸热\"\"放热\"）。",
+          "answer": "凝华；放热。"
+        },
+        {
+          "label": "（2）",
+          "prompt": "测量干冰密度\n\n测得某块干冰质量为243.00 g，长、宽均为9.00 cm，厚度如图b为________cm，可知其密度为________。",
+          "answer": "$2.00\\,\\mathrm{cm}$。\n$V=9.00\\,\\mathrm{cm}\\times9.00\\,\\mathrm{cm}\\times2.00\\,\\mathrm{cm}=162\\,\\mathrm{cm^3}$。\n$\\rho=\\dfrac{m}{V}=\\dfrac{243.00\\,\\mathrm{g}}{162\\,\\mathrm{cm^3}}=1.5\\,\\mathrm{g/cm^3}$。"
+        },
+        {
+          "label": "（3）",
+          "prompt": "测量二氧化碳气体密度\n\n①实验操作\n\na．将一块干冰装入一个塑料袋，挤出袋内空气后迅速封口，放在电子天平上，记录天平示数；\n\nb．一段时间后，塑料袋内一部分干冰变为二氧化碳气体，记录此时塑料袋体积增加量*V*及天平示数；\n\nc．打开塑料袋，迅速挤出袋内二氧化碳气体后，放在电子天平上，记录天平示数；\n\n②实验结果\n\n塑料袋内二氧化碳气体密度________；\n\n③实验拓展\n\n该同学发现，利用实验操作①中测得的数据，还可以得到塑料袋周围空气的密度________。",
+          "answer": "②$\\rho=\\dfrac{m_1-m_3}{V}$。\n③$\\rho'=\\dfrac{m_1-m_2}{V}$。"
+        }
+      ],
+      "answer": {
+        "rawText": "（1）凝华；放热。\n（2）$2.00\\,\\mathrm{cm}$。  \n$V=9.00\\,\\mathrm{cm}\\times9.00\\,\\mathrm{cm}\\times2.00\\,\\mathrm{cm}=162\\,\\mathrm{cm^3}$。  \n$\\rho=\\dfrac{m}{V}=\\dfrac{243.00\\,\\mathrm{g}}{162\\,\\mathrm{cm^3}}=1.5\\,\\mathrm{g/cm^3}$。  \n（3）②$\\rho=\\dfrac{m_1-m_3}{V}$。  \n③$\\rho'=\\dfrac{m_1-m_2}{V}$。",
+        "leadText": "",
+        "subAnswers": [
+          {
+            "label": "（1）",
+            "text": "凝华；放热。"
+          },
+          {
+            "label": "（2）",
+            "text": "$2.00\\,\\mathrm{cm}$。\n$V=9.00\\,\\mathrm{cm}\\times9.00\\,\\mathrm{cm}\\times2.00\\,\\mathrm{cm}=162\\,\\mathrm{cm^3}$。\n$\\rho=\\dfrac{m}{V}=\\dfrac{243.00\\,\\mathrm{g}}{162\\,\\mathrm{cm^3}}=1.5\\,\\mathrm{g/cm^3}$。"
+          },
+          {
+            "label": "（3）",
+            "text": "②$\\rho=\\dfrac{m_1-m_3}{V}$。\n③$\\rho'=\\dfrac{m_1-m_2}{V}$。"
+          }
+        ],
+        "graphics": [
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image90.png",
+            "questionRef": "18-1",
+            "figureWidthMm": 110,
+            "widthPx": 328,
+            "heightPx": 248
+          },
+          {
+            "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\ir-assets\\reference-media/media/image91.png",
+            "questionRef": "18-2",
+            "figureWidthMm": 110,
+            "widthPx": 328,
+            "heightPx": 248
+          }
+        ]
+      }
+    }
+  ]
+}
