@@ -1,31 +1,30 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  DEFAULT_MODEL_FAMILIES,
   DEFAULT_PRESET_SLOT_BINDINGS,
   EXECUTION_SLOT_COUNT,
-  PRESET_NAMES,
+  MODEL_FAMILY_PREFERENCE,
   PRESET_PROFILES,
   QUALITY_PROFILES,
-  QUALITY_PROFILE_ORDER,
-  presetForProfile,
-  slotsForPresetProfile,
-  TEXT_FAILOVER_PROFILES
+  modelFamilyForName
 } from "./profile-matrix.mjs";
-import { acquireSharedExecutionSlot } from "./gateway-runtime.mjs";
+import { isDirectInvocation, parseArgvFlags, readResponseTextCapped, repositoryRoot as repoRoot, summarizeProviderErrorBody } from "../shared.mjs";
+import {
+  DEFAULT_RECOVERY_PROBE_FAILURE_INTERVAL_MS,
+  DEFAULT_RECOVERY_PROBE_INTERVAL_MS,
+  DEFAULT_RECOVERY_PROBE_JITTER_MS,
+  DEFAULT_RECOVERY_PROBE_SUCCESS_THRESHOLD
+} from "./gateway-runtime.mjs";
 
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-export const repoRoot = path.resolve(toolDir, "..", "..");
+const KNOWN_ENV_PREFIX = "CLASSROOM_TOOLKIT_";
 
-const KNOWN_PREFIXES = [
-  "CLASSROOM_TOOLKIT_",
-  "TEXT_PROVIDER"
-];
+export { repoRoot };
+export const recoveryProbeModelFamily = "sol";
 
 const ALLOWED_AI_KINDS = new Set(["openai_compatible"]);
 const ALLOWED_TEXT_SURFACES = new Set(["responses", "chat_completions"]);
 const ALLOWED_REASONING_EFFORTS = new Set(["none", "low", "medium", "high", "xhigh", "max"]);
-export const DEFAULT_EXECUTION_SLOT_COUNT = EXECUTION_SLOT_COUNT;
 const DEFAULT_EXECUTION_SLOT_BY_ROLE = Object.freeze({
   primary: 1,
   fallback_1: 2,
@@ -36,87 +35,53 @@ const DEFAULT_EXECUTION_SLOT_BY_ROLE = Object.freeze({
 function usage() {
   return [
     "Usage:",
-    "  npm --prefix tools/ai-gateway run validate:config -- [--config-env-file .env] [--allow-missing-secrets] [--json]",
-    "  npm --prefix tools/ai-gateway run probe:text -- --allow-cloud-egress",
-    "  npm --prefix tools/ai-gateway run request:text -- --allow-cloud-egress --prompt \"Return exactly OK.\"",
+    "  npm --prefix tools/ai-gateway run validate:config -- [--config-env-file .env] [--subject-pack <id>] [--allow-missing-secrets] [--json]",
     "",
-    "Live probes require both:",
-    "  CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED=true",
-    "  --allow-cloud-egress"
+    "Answer generation is handled by generate:answer (answer-request.mjs)."
   ].join("\n");
 }
 
 export function parseArgs(argv) {
-  const options = {
-    envFile: path.join(repoRoot, ".env"),
-    allowMissingSecrets: false,
-    json: false,
-    live: null,
-    provider: "primary",
-    allowCloudEgress: false,
-    timeoutMs: 30000
-  };
+  const options = parseArgvFlags(argv, {
+    stringFlags: {
+      "config-env-file": "envFile",
+      "subject-pack": "subjectPack",
+      provider: true,
+      "timeout-ms": "timeoutMs"
+    },
+    booleanFlags: {
+      "allow-missing-secrets": "allowMissingSecrets",
+      json: true,
+      "allow-cloud-egress": "allowCloudEgress"
+    },
+    defaults: {
+      envFile: path.join(repoRoot, ".env"),
+      subjectPack: null,
+      allowMissingSecrets: false,
+      json: false,
+      provider: "primary",
+      allowCloudEgress: false,
+      timeoutMs: 30000
+    },
+    help: true,
+    unknownFlag: "error"
+  });
 
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--config-env-file") {
-      options.envFile = path.resolve(repoRoot, requireValue(argv, ++index, arg));
-      continue;
-    }
-    if (arg.startsWith("--config-env-file=")) {
-      options.envFile = path.resolve(repoRoot, arg.slice("--config-env-file=".length));
-      continue;
-    }
-    if (arg === "--allow-missing-secrets") {
-      options.allowMissingSecrets = true;
-      continue;
-    }
-    if (arg === "--json") {
-      options.json = true;
-      continue;
-    }
-    if (arg === "--live") {
-      options.live = requireValue(argv, ++index, arg);
-      continue;
-    }
-    if (arg.startsWith("--live=")) {
-      options.live = arg.slice("--live=".length);
-      continue;
-    }
-    if (arg === "--provider") {
-      options.provider = requireValue(argv, ++index, arg);
-      continue;
-    }
-    if (arg.startsWith("--provider=")) {
-      options.provider = arg.slice("--provider=".length);
-      continue;
-    }
-    if (arg === "--allow-cloud-egress") {
-      options.allowCloudEgress = true;
-      continue;
-    }
-    if (arg === "--timeout-ms") {
-      options.timeoutMs = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-    if (arg.startsWith("--timeout-ms=")) {
-      options.timeoutMs = Number(arg.slice("--timeout-ms=".length));
-      continue;
-    }
-    if (arg === "--help" || arg === "-h") {
-      console.log(usage());
-      process.exit(0);
-    }
-
-    throw new Error(`Unknown argument: ${arg}\n\n${usage()}`);
+  if (options.help) {
+    console.log(usage());
+    process.exit(0);
   }
 
-  if (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000) {
+  // Relative --config-env-file values follow the caller's CWD (INIT_CWD under
+  // npm) exactly like answer-request resolves them; only the no-flag default
+  // stays anchored to the repository root. The two conventions used to split
+  // within one module: validate read the repo .env while answer-request read
+  // the caller's.
+  options.envFile = path.resolve(process.env.INIT_CWD || process.cwd(), options.envFile);
+  options.timeoutMs = Number(options.timeoutMs);
+
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 2147483647) {
     throw new Error("--timeout-ms must be an integer >= 1000.");
-  }
-
-  if (options.live !== null && options.live !== "text") {
-    throw new Error("Only --live text is implemented in this safety slice.");
   }
 
   if (!["primary", "fallback", "all"].includes(options.provider)) {
@@ -126,16 +91,8 @@ export function parseArgs(argv) {
   return options;
 }
 
-export function requireValue(argv, index, flag) {
-  const value = argv[index];
-  if (typeof value !== "string" || value.startsWith("--")) {
-    throw new Error(`${flag} requires a value.`);
-  }
-  return value;
-}
-
 function isKnownEnvKey(key) {
-  return KNOWN_PREFIXES.some((prefix) => key.startsWith(prefix));
+  return key.startsWith(KNOWN_ENV_PREFIX);
 }
 
 export function parseEnvFile(envFile) {
@@ -167,10 +124,23 @@ export function parseEnvFile(envFile) {
       return;
     }
 
-    values[key] = stripOptionalQuotes(rawValue);
+    values[key] = stripOptionalQuotes(stripUnquotedInlineComment(rawValue));
   });
 
   return { values, errors };
+}
+
+// dotenv convention: a quoted value ends at its matching close quote (anything
+// after it is a comment), an unquoted value ends at whitespace followed by '#'.
+// A trailing comment used to become part of the secret and surface as a bare
+// 401 with no hint at the cause.
+function stripUnquotedInlineComment(value) {
+  const quote = value[0];
+  if (quote === "\"" || quote === "'") {
+    const closingIndex = value.indexOf(quote, 1);
+    return closingIndex === -1 ? value : value.slice(0, closingIndex + 1);
+  }
+  return value.replace(/\s+#.*$/u, "").trim();
 }
 
 function stripOptionalQuotes(value) {
@@ -186,9 +156,15 @@ function stripOptionalQuotes(value) {
 
 export function loadEnvironment(options) {
   const parsed = parseEnvFile(options.envFile);
+  // Egress is a config-file decision. It is the one permission that must not
+  // be changed by an unrelated parent process environment (for example one
+  // left over from an earlier workflow run), so this key is excluded from the
+  // process-env merge unconditionally: a file that omits it stays fail-closed
+  // even when the parent shell still carries an exported true value.
   const env = { ...parsed.values };
   for (const [key, value] of Object.entries(process.env)) {
-    if (isKnownEnvKey(key) && typeof value === "string") {
+    if (isKnownEnvKey(key) && typeof value === "string"
+        && key !== "CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED") {
       env[key] = value;
     }
   }
@@ -213,19 +189,18 @@ function numberOrDefault(env, key, fallback) {
   return value.length === 0 ? fallback : Number(value);
 }
 
-function readAiProvider(env, role, canonicalPrefix, legacyPrefix, inherited = null) {
+function readAiProvider(env, role, canonicalPrefix, inherited = null) {
   const hasCanonical = hasAny(env, `${canonicalPrefix}_`);
-  const hasLegacy = hasAny(env, `${legacyPrefix}_`);
-  if (!hasCanonical && !hasLegacy) {
+  if (!hasCanonical) {
     return null;
   }
 
-  const source = hasCanonical ? "canonical" : "legacy";
-  const prefix = hasCanonical ? canonicalPrefix : legacyPrefix;
+  const source = "canonical";
+  const prefix = canonicalPrefix;
   const inheritFlagRaw = get(env, `${prefix}_INHERIT_PRIMARY`);
   const inheritPrimaryConnection = inherited !== null && boolValue(inheritFlagRaw);
-  const model = hasCanonical ? get(env, `${prefix}_TEXT_MODEL`) : get(env, `${prefix}_MODEL`);
-  const visionModel = hasCanonical ? get(env, `${prefix}_VISION_MODEL`) || model : model;
+  const model = get(env, `${prefix}_TEXT_MODEL`);
+  const visionModel = get(env, `${prefix}_VISION_MODEL`) || model;
   const executionSlotRaw = get(env, `${prefix}_EXECUTION_SLOT`);
   const executionSlot = executionSlotRaw.length > 0
     ? Number(executionSlotRaw)
@@ -269,15 +244,14 @@ function defaultExecutionSlotForRole(role) {
     return DEFAULT_EXECUTION_SLOT_BY_ROLE[role];
   }
   const match = role.match(/^fallback_(\d+)$/);
-  return match ? ((Number(match[1]) - 1) % DEFAULT_EXECUTION_SLOT_COUNT) + 1 : 1;
+  return match ? ((Number(match[1]) - 1) % EXECUTION_SLOT_COUNT) + 1 : 1;
 }
 
 function discoverAiFallbackIndices(env) {
   const indices = new Set();
   for (const key of Object.keys(env)) {
     const canonical = key.match(/^CLASSROOM_TOOLKIT_AI_FALLBACK_(\d+)_/);
-    const legacy = key.match(/^TEXT_PROVIDER_FALLBACK_(\d+)_/);
-    const index = canonical?.[1] ?? legacy?.[1];
+    const index = canonical?.[1];
     if (index && Number(index) > 0) {
       indices.add(Number(index));
     }
@@ -289,6 +263,41 @@ function normalizeSurface(value) {
   return value.trim().toLowerCase().replace(/-/g, "_");
 }
 
+export function readDeclaredModelFamilies(subjectPack) {
+  if (!subjectPack || !/^[a-z0-9][a-z0-9-]*$/u.test(subjectPack)) {
+    return null;
+  }
+  const subjectConfigPath = path.join(repoRoot, "prompts", subjectPack, "config.json");
+  if (!fs.existsSync(subjectConfigPath)) {
+    return null;
+  }
+  const config = JSON.parse(fs.readFileSync(subjectConfigPath, "utf8"));
+  const declared = config?.ai?.modelFamilies;
+  if (!declared) {
+    return null;
+  }
+  return Object.fromEntries(MODEL_FAMILY_PREFERENCE.map((family) => [family, declared[family]]));
+}
+
+function readModelFamilies(env, errors, subjectPack = "") {
+  const declared = readDeclaredModelFamilies(subjectPack);
+  const families = {};
+  for (const family of MODEL_FAMILY_PREFERENCE) {
+    const key = `CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_${family.toUpperCase()}`;
+    families[family] = get(env, key) || declared?.[family] || DEFAULT_MODEL_FAMILIES[family];
+  }
+  for (const family of MODEL_FAMILY_PREFERENCE) {
+    const model = families[family];
+    const detected = modelFamilyForName(model);
+    if (detected !== family) {
+      errors.push(
+        `CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_${family.toUpperCase()}='${model}' must identify the ${family} family`
+        + `${detected ? `, not ${detected}` : ""}.`);
+    }
+  }
+  return Object.freeze(families);
+}
+
 function presetSlotEnvKey(preset, slot) {
   return `CLASSROOM_TOOLKIT_AI_PRESET_${preset.toUpperCase()}_SLOT_${slot}`;
 }
@@ -297,7 +306,7 @@ function readPresetSlotBindings(env) {
   const bindings = {};
   let explicit = false;
   const errors = [];
-  for (const preset of PRESET_NAMES) {
+  for (const preset of MODEL_FAMILY_PREFERENCE) {
     const configured = [];
     const values = DEFAULT_PRESET_SLOT_BINDINGS[preset].map((defaultProfile, index) => {
       const raw = get(env, presetSlotEnvKey(preset, index + 1));
@@ -315,13 +324,12 @@ function readPresetSlotBindings(env) {
   return { bindings: Object.freeze(bindings), explicit, errors };
 }
 
-export function normalizeConfig(env) {
-  const primaryAi = readAiProvider(env, "primary", "CLASSROOM_TOOLKIT_AI_PRIMARY", "TEXT_PROVIDER");
+export function normalizeConfig(env, options = {}) {
+  const primaryAi = readAiProvider(env, "primary", "CLASSROOM_TOOLKIT_AI_PRIMARY");
   const aiFallbacks = discoverAiFallbackIndices(env).map((index) => readAiProvider(
     env,
     `fallback_${index}`,
     `CLASSROOM_TOOLKIT_AI_FALLBACK_${index}`,
-    `TEXT_PROVIDER_FALLBACK_${index}`,
     primaryAi
   ));
   const providers = [
@@ -329,21 +337,24 @@ export function normalizeConfig(env) {
     ...aiFallbacks
   ].filter(Boolean);
   const presetSlotConfig = readPresetSlotBindings(env);
+  const modelFamilyErrors = [];
+  const modelFamilies = readModelFamilies(env, modelFamilyErrors, options.subjectPack);
 
   return {
     cloudEgressEnabled: boolValue(get(env, "CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED")),
-    executionSlotCount: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_EXECUTION_SLOT_COUNT", DEFAULT_EXECUTION_SLOT_COUNT),
+    executionSlotCount: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_EXECUTION_SLOT_COUNT", EXECUTION_SLOT_COUNT),
     runtimeDirectory: get(env, "CLASSROOM_TOOLKIT_AI_RUNTIME_DIRECTORY"),
     presetCooldownMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_PRESET_COOLDOWN_MS", 120000),
     recoveryProbeEnabled: boolValue(get(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_ENABLED")),
-    recoveryProbeIntervalMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_INTERVAL_MS", 300000),
-    recoveryProbeFailureIntervalMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_FAILURE_INTERVAL_MS", 900000),
-    recoveryProbeSuccessThreshold: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_SUCCESS_THRESHOLD", 2),
-    recoveryProbeJitterMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_JITTER_MS", 30000),
+    recoveryProbeIntervalMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_INTERVAL_MS", DEFAULT_RECOVERY_PROBE_INTERVAL_MS),
+    recoveryProbeFailureIntervalMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_FAILURE_INTERVAL_MS", DEFAULT_RECOVERY_PROBE_FAILURE_INTERVAL_MS),
+    recoveryProbeSuccessThreshold: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_SUCCESS_THRESHOLD", DEFAULT_RECOVERY_PROBE_SUCCESS_THRESHOLD),
+    recoveryProbeJitterMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_JITTER_MS", DEFAULT_RECOVERY_PROBE_JITTER_MS),
     recoveryProbeTimeoutMs: numberOrDefault(env, "CLASSROOM_TOOLKIT_AI_RECOVERY_PROBE_TIMEOUT_MS", 10000),
     presetSlotBindings: presetSlotConfig.bindings,
     presetSlotsExplicit: presetSlotConfig.explicit,
-    presetSlotErrors: presetSlotConfig.errors,
+    presetSlotErrors: [...presetSlotConfig.errors, ...modelFamilyErrors],
+    modelFamilies,
     providers
   };
 }
@@ -358,8 +369,8 @@ export function validateConfig(config, options, parseErrors) {
 
   if (!Number.isInteger(config.executionSlotCount)
       || config.executionSlotCount < 1
-      || config.executionSlotCount > DEFAULT_EXECUTION_SLOT_COUNT) {
-    errors.push(`AI execution slot count must be an integer between 1 and ${DEFAULT_EXECUTION_SLOT_COUNT}.`);
+      || config.executionSlotCount > EXECUTION_SLOT_COUNT) {
+    errors.push(`AI execution slot count must be an integer between 1 and ${EXECUTION_SLOT_COUNT}.`);
   }
   if (!Number.isInteger(config.presetCooldownMs)
       || config.presetCooldownMs < 1000
@@ -384,13 +395,13 @@ export function validateConfig(config, options, parseErrors) {
   if (config.recoveryProbeFailureIntervalMs < config.recoveryProbeIntervalMs) {
     errors.push("AI recovery probe failure interval must be greater than or equal to the normal interval.");
   }
-  if (config.presetSlotsExplicit === true && config.executionSlotCount !== DEFAULT_EXECUTION_SLOT_COUNT) {
-    errors.push(`AI execution slot count must be ${DEFAULT_EXECUTION_SLOT_COUNT} when preset slot bindings are configured.`);
+  if (config.presetSlotsExplicit === true && config.executionSlotCount !== EXECUTION_SLOT_COUNT) {
+    errors.push(`AI execution slot count must be ${EXECUTION_SLOT_COUNT} when preset slot bindings are configured.`);
   }
-  for (const preset of PRESET_NAMES) {
+  for (const preset of MODEL_FAMILY_PREFERENCE) {
     const bindings = config.presetSlotBindings?.[preset] ?? [];
-    if (bindings.length !== DEFAULT_EXECUTION_SLOT_COUNT) {
-      errors.push(`${preset}: exactly ${DEFAULT_EXECUTION_SLOT_COUNT} preset slot bindings are required.`);
+    if (bindings.length !== EXECUTION_SLOT_COUNT) {
+      errors.push(`${preset}: exactly ${EXECUTION_SLOT_COUNT} preset slot bindings are required.`);
       continue;
     }
     for (const [index, profile] of bindings.entries()) {
@@ -412,6 +423,7 @@ export function validateConfig(config, options, parseErrors) {
   for (const provider of config.providers) {
     validateProvider(provider, config.executionSlotCount, options, errors, warnings);
   }
+  validateProviderRoutability(config, errors);
   validateFallbackConnectionProvenance(config.providers, errors, warnings);
 
   const primaryAi = config.providers.find((provider) => provider.lane === "ai" && provider.role === "primary");
@@ -420,6 +432,33 @@ export function validateConfig(config, options, parseErrors) {
   }
 
   return { errors, warnings };
+}
+
+// Model IDs may change per deployment, but every provider's vision model must
+// identify one of the three closed routing families and one of that family's
+// reasoning tiers. Otherwise no request can select it.
+function validateProviderRoutability(config, errors) {
+  for (const provider of config.providers) {
+    if (provider.lane !== "ai") {
+      continue;
+    }
+    const label = `${provider.lane}.${provider.role}`;
+    const family = modelFamilyForName(provider.visionModel);
+    if (!family) {
+      errors.push(
+        `${label}: vision model '${provider.visionModel}' does not identify a sol, terra, or luna family; `
+        + "requests cannot route this provider.");
+      continue;
+    }
+    const allowedEfforts = new Set(Object.values(QUALITY_PROFILES)
+      .filter((profile) => modelFamilyForName(profile.model) === family)
+      .map((profile) => profile.reasoningEffort));
+    if (!allowedEfforts.has(provider.reasoningEffort)) {
+      errors.push(
+        `${label}: REASONING_EFFORT '${provider.reasoningEffort || "(empty)"}' matches no quality profile of `
+        + `${family} (expected one of ${[...allowedEfforts].join(", ")}).`);
+    }
+  }
 }
 
 function validateFallbackConnectionProvenance(providers, errors, warnings) {
@@ -548,13 +587,14 @@ export function summarizeProvider(provider) {
   };
 }
 
-function printHumanSummary(options, config, validation, liveResults = []) {
+function printHumanSummary(options, config, validation) {
   console.log("AI gateway config summary");
   console.log(`- env file: ${path.relative(repoRoot, options.envFile) || "."}`);
   console.log(`- cloud egress: ${config.cloudEgressEnabled ? "enabled" : "disabled"}`);
   console.log(`- execution slots: ${config.executionSlotCount}`);
   console.log(`- preset cooldown: ${config.presetCooldownMs}ms`);
   console.log(`- recovery probe: ${config.recoveryProbeEnabled ? "enabled" : "disabled"}, interval=${config.recoveryProbeIntervalMs}ms, failureInterval=${config.recoveryProbeFailureIntervalMs}ms, successes=${config.recoveryProbeSuccessThreshold}, jitter=${config.recoveryProbeJitterMs}ms, timeout=${config.recoveryProbeTimeoutMs}ms`);
+  console.log(`- model families: ${JSON.stringify(config.modelFamilies)}`);
   console.log(`- preset slot bindings: ${JSON.stringify(config.presetSlotBindings)}`);
   for (const provider of config.providers) {
     const summary = summarizeProvider(provider);
@@ -563,13 +603,6 @@ function printHumanSummary(options, config, validation, liveResults = []) {
 
   for (const warning of validation.warnings) {
     console.warn(`warning: ${warning}`);
-  }
-  for (const result of liveResults) {
-    const profile = result.qualityProfile ? ` profile=${result.qualityProfile}` : "";
-    const model = result.model ? ` model=${result.model}` : "";
-    const effort = result.reasoningEffort ? ` reasoning=${result.reasoningEffort}` : "";
-    const slot = result.executionSlot ? ` slot=${result.executionSlot}` : "";
-    console.log(`- live ${result.provider}:${profile}${model}${effort}${slot} ${result.ok ? "ok" : "failed"}${result.status ? ` status=${result.status}` : ""}${result.output ? ` output=${result.output}` : ""}${result.error ? ` error=${result.error}` : ""}`);
   }
 
   if (validation.errors.length > 0) {
@@ -589,7 +622,7 @@ export function loadGatewayConfig(options = {}) {
     ...options
   };
   const { env, parseErrors } = loadEnvironment(resolvedOptions);
-  const config = normalizeConfig(env);
+  const config = normalizeConfig(env, { subjectPack: options.subjectPack });
   const validation = validateConfig(config, resolvedOptions, parseErrors);
   return { options: resolvedOptions, config, validation };
 }
@@ -673,268 +706,6 @@ export async function runInExecutionSlot(slot, operation, options = {}) {
   }
 }
 
-export async function runLiveTextProbes(config, options) {
-  if (!options.live) {
-    return [];
-  }
-
-  assertLiveEgressAllowed(config, options.allowCloudEgress);
-
-  if (typeof fetch !== "function") {
-    throw new Error("This Node.js runtime does not provide fetch; use a newer Node.js runtime for live probes.");
-  }
-
-  const selected = orderedTextProbeProviders(config, options.provider);
-
-  if (selected.length === 0) {
-    throw new Error(`No ${options.provider} AI provider is configured for live text probe.`);
-  }
-
-  const results = [];
-  for (const provider of selected) {
-    results.push(await probeTextProvider(config, provider, options.timeoutMs));
-  }
-  return results;
-}
-
-async function callTextProviderInSharedSlot(config, provider, options) {
-  const startedAt = Date.now();
-  const lease = await acquireSharedExecutionSlot(config, [provider.executionSlot], options.timeoutMs);
-  if (!lease) {
-    throw new ExecutionSlotTimeoutError(provider.executionSlot, options.timeoutMs);
-  }
-  provider.executionSlot = lease.slot;
-  try {
-    const remainingTimeoutMs = options.timeoutMs - (Date.now() - startedAt);
-    if (remainingTimeoutMs <= 0) {
-      throw new ExecutionSlotTimeoutError(lease.slot, options.timeoutMs);
-    }
-    return await runInExecutionSlot(lease.slot, (slotRemainingTimeoutMs) => callTextProvider(provider, {
-      ...options,
-      timeoutMs: slotRemainingTimeoutMs ?? remainingTimeoutMs
-    }), { timeoutMs: remainingTimeoutMs });
-  } finally {
-    lease.release();
-  }
-}
-
-export async function probeTextProvider(config, provider, timeoutMs) {
-  let result;
-  try {
-    result = await callTextProviderInSharedSlot(config, provider, {
-      prompt: "Return exactly OK.",
-      timeoutMs,
-      // Reasoning tokens count against this cap; 8 could never complete under a
-      // configured xhigh effort, so the probe reported healthy endpoints as down.
-      maxOutputTokens: 512
-    });
-  } catch (error) {
-    if (!(error instanceof ExecutionSlotTimeoutError)) {
-      throw error;
-    }
-    result = {
-      provider: provider.role,
-      ok: false,
-      status: null,
-      output: "",
-      error: error.message
-    };
-  }
-  return {
-    provider: provider.role,
-    qualityProfile: provider.qualityProfile ?? null,
-    model: provider.textModel,
-    reasoningEffort: provider.reasoningEffort || null,
-    executionSlot: provider.executionSlot ?? null,
-    ok: result.ok && result.output.toUpperCase().includes("OK"),
-    status: result.status,
-    output: result.output.slice(0, 80),
-    error: result.error
-  };
-}
-
-export async function requestTextWithFailover(config, options) {
-  assertLiveEgressAllowed(config, options.allowCloudEgress);
-
-  if (typeof fetch !== "function") {
-    throw new Error("This Node.js runtime does not provide fetch; use a newer Node.js runtime for live requests.");
-  }
-
-  const providers = orderedAiProviders(config);
-  if (providers.length === 0) {
-    throw new Error("No AI providers are configured for text requests.");
-  }
-
-  const attempts = [];
-  for (const provider of providers) {
-    const forcedFailure = options.forcePrimaryFailure === true && provider === providers[0];
-    const attemptStartedAt = Date.now();
-    let attempt;
-    if (forcedFailure) {
-      attempt = forcedRetryableFailure(provider);
-    } else {
-      try {
-        attempt = await callTextProviderInSharedSlot(config, provider, {
-          prompt: options.prompt,
-          timeoutMs: options.timeoutMs,
-          maxOutputTokens: options.maxOutputTokens
-        });
-      } catch (error) {
-        if (!(error instanceof ExecutionSlotTimeoutError)) {
-          throw error;
-        }
-        attempt = {
-          provider: provider.role,
-          ok: false,
-          retryable: true,
-          status: null,
-          output: "",
-          error: error.message,
-          durationMs: Date.now() - attemptStartedAt
-        };
-      }
-    }
-
-    attempt.model ??= provider.textModel;
-    attempt.reasoningEffort ??= provider.reasoningEffort || null;
-    attempt.qualityProfile ??= provider.qualityProfile ?? null;
-    attempt.executionSlot ??= provider.executionSlot;
-
-    attempts.push(attempt);
-    if (attempt.ok) {
-      return {
-        ok: true,
-        provider: provider.role,
-        output: attempt.output,
-        attempts
-      };
-    }
-
-    if (!attempt.retryable) {
-      // Provider-local rejections must not veto the remaining roles in the chain.
-      if (!PROVIDER_LOCAL_FAILURE_STATUSES.has(attempt.status) || provider === providers.at(-1)) {
-        return {
-          ok: false,
-          provider: provider.role,
-          output: "",
-          attempts,
-          error: attempt.error
-        };
-      }
-      continue;
-    }
-  }
-
-  return {
-    ok: false,
-    provider: attempts.at(-1)?.provider ?? null,
-    output: "",
-    attempts,
-    error: "All configured AI providers failed with retryable errors."
-  };
-}
-
-function executionSlotForProfile(config, profile, provider) {
-  const preset = presetForProfile(profile);
-  return slotsForPresetProfile(config.presetSlotBindings, preset, profile)[0]
-    ?? provider.executionSlot
-    ?? 1;
-}
-
-function orderedAiProviders(config) {
-  if (config.presetSlotsExplicit === true) {
-    const candidates = config.providers
-      .filter((provider) => provider.lane === "ai")
-      .sort((left, right) => providerOrder(left.role) - providerOrder(right.role));
-    const connections = uniqueConnections(candidates);
-    return TEXT_FAILOVER_PROFILES.flatMap((profile) => connections.map((provider) => ({
-      ...provider,
-      textModel: profile.model,
-      visionModel: profile.model,
-      reasoningEffort: profile.reasoningEffort,
-      qualityProfile: profile.profile,
-      executionSlot: executionSlotForProfile(config, profile.profile, provider)
-    })));
-  }
-  return TEXT_FAILOVER_PROFILES.flatMap((profile) => config.providers
-    .filter((provider) => provider.lane === "ai")
-    .filter((provider) => provider.textModel === profile.model
-      && provider.reasoningEffort === profile.reasoningEffort)
-    .sort((left, right) => providerOrder(left.role) - providerOrder(right.role)));
-}
-
-function orderedTextProbeProviders(config, target) {
-  const matchesTarget = (provider) => target === "all"
-    || (target === "primary" && provider.role === "primary")
-    || (target === "fallback" && provider.role.startsWith("fallback"));
-  const candidates = config.providers
-    .filter((provider) => provider.lane === "ai")
-    .filter(matchesTarget)
-    .sort((left, right) => providerOrder(left.role) - providerOrder(right.role));
-
-  if (config.presetSlotsExplicit !== true) {
-    return candidates;
-  }
-
-  const connections = uniqueConnections(candidates);
-  return QUALITY_PROFILE_ORDER.flatMap((profileName) => {
-    const profile = QUALITY_PROFILES[profileName];
-    return connections.map((provider) => ({
-      ...provider,
-      textModel: profile.model,
-      visionModel: profile.model,
-      reasoningEffort: profile.reasoningEffort,
-      qualityProfile: profileName,
-      executionSlot: executionSlotForProfile(config, profileName, provider)
-    }));
-  });
-}
-
-function connectionFingerprint(provider) {
-  return [
-    provider.kind,
-    provider.baseUrl,
-    provider.apiKey,
-    provider.textSurface,
-    provider.visionSurface
-  ].join("\u0000");
-}
-
-function uniqueConnections(providers) {
-  const seen = new Set();
-  return providers.filter((provider) => {
-    const fingerprint = connectionFingerprint(provider);
-    if (seen.has(fingerprint)) {
-      return false;
-    }
-    seen.add(fingerprint);
-    return true;
-  });
-}
-
-function providerOrder(role) {
-  if (role === "primary") {
-    return 0;
-  }
-
-  const match = role.match(/^fallback_(\d+)$/);
-  return match ? Number(match[1]) : 999;
-}
-
-function forcedRetryableFailure(provider) {
-  return {
-    provider: provider.role,
-    model: provider.textModel,
-    reasoningEffort: provider.reasoningEffort || null,
-    executionSlot: provider.executionSlot,
-    ok: false,
-    retryable: true,
-    status: null,
-    output: "",
-    error: "forced retryable primary failure"
-  };
-}
-
 export async function callTextProvider(provider, options) {
   const endpointPath = provider.textSurface === "chat_completions" ? "chat/completions" : "responses";
   const endpoint = joinUrl(provider.baseUrl, endpointPath);
@@ -954,7 +725,7 @@ export async function callTextProvider(provider, options) {
       body: JSON.stringify(buildTextRequestBody(provider, options.prompt, options.maxOutputTokens))
     });
 
-    const bodyText = await response.text();
+    const bodyText = await readResponseTextCapped(response);
     if (!response.ok) {
       return {
         provider: provider.role,
@@ -962,7 +733,7 @@ export async function callTextProvider(provider, options) {
         retryable: isRetryableGatewayFailure(response.status),
         status: response.status,
         output: "",
-        error: summarizeResponseBody(bodyText)
+        error: summarizeProviderErrorBody(bodyText)
       };
     }
 
@@ -978,13 +749,13 @@ export async function callTextProvider(provider, options) {
         retryable: false,
         status: response.status,
         output: "",
-        error: `Provider response was not JSON: ${summarizeResponseBody(bodyText)}`
+        error: `Provider response was not JSON: ${summarizeProviderErrorBody(bodyText)}`
       };
     }
     const output = extractTextOutput(parsed);
     return {
       provider: provider.role,
-      ok: output.length > 0,
+      ok: output.trim().length > 0,
       retryable: false,
       status: response.status,
       output
@@ -1037,46 +808,35 @@ function buildTextRequestBody(provider, prompt, requestedMaxOutputTokens) {
   };
 }
 
-function summarizeResponseBody(bodyText) {
-  try {
-    const parsed = JSON.parse(bodyText);
-    return JSON.stringify(parsed).slice(0, 240);
-  } catch {
-    return bodyText.slice(0, 240);
-  }
-}
-
-function extractTextOutput(parsed) {
+// Shared with answer-transport: returns the raw concatenated text across both
+// response surfaces (and chat_completions choices).  Callers decide on their
+// own blankness policy; the probe trims before its emptiness check.
+export function extractTextOutput(parsed) {
   if (typeof parsed.output_text === "string") {
-    return parsed.output_text.trim();
+    return parsed.output_text;
   }
 
   const responseOutput = parsed.output;
   if (Array.isArray(responseOutput)) {
-    const textParts = [];
+    const parts = [];
     for (const item of responseOutput) {
-      const content = item?.content;
-      if (!Array.isArray(content)) {
-        continue;
-      }
-      for (const part of content) {
+      for (const part of Array.isArray(item?.content) ? item.content : []) {
         if (typeof part?.text === "string") {
-          textParts.push(part.text);
+          parts.push(part.text);
         }
       }
     }
-    if (textParts.length > 0) {
-      return textParts.join(" ").trim();
+    if (parts.length > 0) {
+      return parts.join("");
     }
   }
 
-  const choice = Array.isArray(parsed.choices) ? parsed.choices[0] : null;
-  const messageContent = choice?.message?.content;
-  if (typeof messageContent === "string") {
-    return messageContent.trim();
+  const content = Array.isArray(parsed.choices) ? parsed.choices[0]?.message?.content : null;
+  if (typeof content === "string") {
+    return content;
   }
-  if (Array.isArray(messageContent)) {
-    return messageContent.map((part) => part?.text ?? "").join(" ").trim();
+  if (Array.isArray(content)) {
+    return content.map((part) => part?.text ?? "").join("");
   }
 
   return "";
@@ -1084,21 +844,14 @@ function extractTextOutput(parsed) {
 
 export async function main() {
   const options = parseArgs(process.argv.slice(2));
-  if (options.live) {
-    console.error("[deprecated] --live text probes (npm run probe:text) are deprecated and will be removed on 2026-09-30.");
-  }
   const { env, parseErrors } = loadEnvironment(options);
   const config = normalizeConfig(env);
-  if (config.providers.some((provider) => provider.source === "legacy")) {
-    console.error("[deprecated] TEXT_PROVIDER_* legacy env prefixes are deprecated and will be removed on 2026-09-30; migrate to CLASSROOM_TOOLKIT_AI_*.");
-  }
   const validation = validateConfig(config, options, parseErrors);
-  const liveResults = validation.errors.length === 0 ? await runLiveTextProbes(config, options) : [];
-  const liveFailed = liveResults.some((result) => !result.ok);
 
   if (options.json) {
     console.log(JSON.stringify({
       envFile: path.relative(repoRoot, options.envFile) || ".",
+      subjectPack: options.subjectPack ?? null,
       cloudEgressEnabled: config.cloudEgressEnabled,
       executionSlotCount: config.executionSlotCount,
       runtimeDirectory: config.runtimeDirectory || null,
@@ -1109,23 +862,23 @@ export async function main() {
       recoveryProbeSuccessThreshold: config.recoveryProbeSuccessThreshold,
       recoveryProbeJitterMs: config.recoveryProbeJitterMs,
       recoveryProbeTimeoutMs: config.recoveryProbeTimeoutMs,
+      modelFamilies: config.modelFamilies,
       presetSlotBindings: config.presetSlotBindings,
       presetSlotsExplicit: config.presetSlotsExplicit,
       providers: config.providers.map(summarizeProvider),
       warnings: validation.warnings,
-      errors: validation.errors,
-      liveResults
+      errors: validation.errors
     }, null, 2));
   } else {
-    printHumanSummary(options, config, validation, liveResults);
+    printHumanSummary(options, config, validation);
   }
 
-  if (validation.errors.length > 0 || liveFailed) {
+  if (validation.errors.length > 0) {
     process.exitCode = 1;
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isDirectInvocation(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

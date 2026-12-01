@@ -1,0 +1,114 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "live-answer-workflow-run",
+  "runId": "d681192eeff04946be57575ddafc1968",
+  "status": "failed",
+  "startedAt": "2026-11-27T08:10:19.7945794+00:00",
+  "finishedAt": "2026-11-27T08:10:36.2296347+00:00",
+  "inputs": {
+    "sourcePdf": {
+      "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\inputs\\2026广州中考.pdf",
+      "bytes": 566952,
+      "sha256": "98fc52fc1981faa0a7b34088df30daf57fbbdcc5fca2b14ec7adb09701af9947"
+    },
+    "referencePdf": {
+      "path": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\inputs\\2026广州中考（解析版）.pdf",
+      "bytes": 1129521,
+      "sha256": "c9ad4aaff461b3397df59fd4b7c8473019780b78c8ca6b00b0329a377d741082"
+    },
+    "prompt": {
+      "path": "D:\\CODE\\classroom-answer-toolkit\\prompts\\specs\\compiled\\试卷参考答案交付规范-初中物理-完整版-v8.23.md",
+      "bytes": 103661,
+      "sha256": "8639a5c8cf836f5a2930f79177face04ddda16530c226b6322e1b67e9ffe35fc"
+    },
+    "blindFocusRegions": null,
+    "visualAuditFocusRegions": null,
+    "configEnv": {
+      "path": "D:\\CODE\\classroom-answer-toolkit\\.env",
+      "bytes": 2745,
+      "sha256": "265770b7db7325a98c70758eadedab2109437ede4f9b92fc61f025517e959c59"
+    }
+  },
+  "options": {
+    "provider": "all",
+    "subjectPack": "junior-physics-answer",
+    "profile": "classroom",
+    "blindQualityProfile": "auto",
+    "semanticQualityProfile": "auto",
+    "visualQualityProfile": "auto",
+    "referenceQualityProfile": "auto",
+    "visualDetail": "original",
+    "maxOutputTokens": 24000,
+    "timeoutMs": 600000,
+    "reviewScale": 2.0,
+    "workflowReviewScale": 2.0,
+    "visualAuditScale": 4.0,
+    "blindFocusRegionsFile": null,
+    "visualAuditFocusRegionsFile": null,
+    "skipVisualAudit": false,
+    "keepReview": true,
+    "useGatewayProxy": false,
+    "allowCloudEgress": true,
+    "configEnvFile": "D:\\CODE\\classroom-answer-toolkit\\.env",
+    "optionsFingerprint": "fb8a6414b5de501ed754d7c381373eec041e797849f8a71fa5eca7af9c469b5f"
+  },
+  "phases": {
+    "blindGeneration": {
+      "status": "failed",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.blind-generation.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考盲答候选.md",
+      "summary": null,
+      "artifact": null,
+      "error": "Node tool failed with exit code 1: D:\\CODE\\classroom-answer-toolkit\\tools\\ai-gateway\\answer-request.mjs\nAll configured AI presets failed.\r\n[\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-6.1-sol\",\r\n    \"reasoningEffort\": \"high\",\r\n    \"preset\": \"sol\",\r\n    \"qualityProfile\": \"sol-high\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 838,\r\n    \"requestBytes\": 4374229,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  },\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-5.6-terra\",\r\n    \"reasoningEffort\": \"max\",\r\n    \"preset\": \"terra\",\r\n    \"qualityProfile\": \"terra-max\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 706,\r\n    \"requestBytes\": 4374262,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  },\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-6-luna\",\r\n    \"reasoningEffort\": \"max\",\r\n    \"preset\": \"luna\",\r\n    \"qualityProfile\": \"luna-max\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 7655,\r\n    \"requestBytes\": 4374227,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  }\r\n]"
+    },
+    "semanticFindings": {
+      "status": "pending",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.semantic-findings.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考语义复核发现.md",
+      "summary": null,
+      "artifact": null
+    },
+    "semanticMerge": {
+      "status": "pending",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.semantic-merge.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考语义复核候选.md",
+      "summary": null,
+      "artifact": null
+    },
+    "visualFindings": {
+      "status": "pending",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.visual-findings.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考视觉审计发现.md",
+      "summary": null,
+      "artifact": null
+    },
+    "visualMerge": {
+      "status": "pending",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.visual-merge.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考视觉审计候选.md",
+      "summary": null,
+      "artifact": null
+    },
+    "referenceReview": {
+      "status": "pending",
+      "summaryPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考.reference-review.summary.json",
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考参考答案.md",
+      "summary": null,
+      "artifact": null
+    },
+    "delivery": {
+      "status": "pending",
+      "summaryPath": null,
+      "artifactPath": "D:\\CODE\\classroom-answer-toolkit\\交付过程归档\\2026广州中考-实跑基线\\run-live\\2026广州中考参考答案.pdf",
+      "summary": null,
+      "artifact": null
+    }
+  },
+  "artifacts": [],
+  "reviewEvidence": null,
+  "resume": null,
+  "diagnostics": {
+    "retainedWorkRoot": "C:\\Users\\sciman\\AppData\\Local\\Temp\\classroom-answer-toolkit\\live-answer-workflow\\a975c58f202146b88a0f43f3e9ee4f08"
+  },
+  "error": "Node tool failed with exit code 1: D:\\CODE\\classroom-answer-toolkit\\tools\\ai-gateway\\answer-request.mjs\nAll configured AI presets failed.\r\n[\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-6.1-sol\",\r\n    \"reasoningEffort\": \"high\",\r\n    \"preset\": \"sol\",\r\n    \"qualityProfile\": \"sol-high\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 838,\r\n    \"requestBytes\": 4374229,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  },\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-5.6-terra\",\r\n    \"reasoningEffort\": \"max\",\r\n    \"preset\": \"terra\",\r\n    \"qualityProfile\": \"terra-max\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 706,\r\n    \"requestBytes\": 4374262,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  },\r\n  {\r\n    \"provider\": \"primary\",\r\n    \"model\": \"gpt-6-luna\",\r\n    \"reasoningEffort\": \"max\",\r\n    \"preset\": \"luna\",\r\n    \"qualityProfile\": \"luna-max\",\r\n    \"executionSlot\": 1,\r\n    \"status\": 401,\r\n    \"retryAfterMs\": 0,\r\n    \"ok\": false,\r\n    \"retryable\": false,\r\n    \"attemptNumber\": 1,\r\n    \"durationMs\": 7655,\r\n    \"requestBytes\": 4374227,\r\n    \"transport\": {\r\n      \"applicationTimeoutMs\": 600000,\r\n      \"headersTimeoutMs\": 605000,\r\n      \"bodyTimeoutMs\": 605000,\r\n      \"environmentProxyEnabled\": false\r\n    },\r\n    \"error\": \"Provider returned a non-JSON error body (172 bytes).\"\r\n  }\r\n]"
+}

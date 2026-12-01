@@ -3,19 +3,23 @@ import path from "node:path";
 import { Agent, EnvHttpProxyAgent, setGlobalDispatcher } from "undici";
 
 import { normalizeAnswerMarkdown } from "./answer-tasks.mjs";
+import { readResponseTextCapped, sleep, summarizeProviderErrorBody } from "../shared.mjs";
 import {
   assertLiveEgressAllowed,
   ExecutionSlotTimeoutError,
+  extractTextOutput,
   isRetryableGatewayFailure,
   PROVIDER_LOCAL_FAILURE_STATUSES,
-  runInExecutionSlot,
-  DEFAULT_EXECUTION_SLOT_COUNT
+  runInExecutionSlot
 } from "./validate-config.mjs";
 import {
+  EXECUTION_SLOT_COUNT,
   QUALITY_PROFILES,
   QUALITY_PROFILE_NAMES,
+  modelFamilyForName,
   presetForProfile,
   profileForPresetTier,
+  providerOrder,
   tierForProfile,
   slotsForPresetProfile
 } from "./profile-matrix.mjs";
@@ -26,8 +30,6 @@ import {
   recordPresetFailure,
   recordPresetSuccess
 } from "./gateway-runtime.mjs";
-
-export { QUALITY_PROFILES, QUALITY_PROFILE_NAMES };
 
 const TRANSPORT_TIMEOUT_GRACE_MS = 5000;
 let activeTransportKey = null;
@@ -44,6 +46,12 @@ export function resolveAnswerTransportPolicy(timeoutMs, nodeOptions = process.en
 }
 
 function configureAnswerTransport(timeoutMs) {
+  // setGlobalDispatcher is required, not a per-request `dispatcher` option:
+  // answer calls go through Node's built-in fetch, whose internal undici
+  // rejects dispatchers from npm undici 8 ("invalid onRequestStart method"),
+  // and switching to undici's own fetch would bypass the globalThis.fetch
+  // test seam. The npm package reaches the built-in fetch via the shared
+  // Symbol.for global-dispatcher registry.
   const policy = resolveAnswerTransportPolicy(timeoutMs);
   const transportKey = JSON.stringify(policy);
   if (transportKey !== activeTransportKey) {
@@ -64,19 +72,18 @@ function configureAnswerTransport(timeoutMs) {
   return policy;
 }
 
-export const TASK_MODES = new Set([
+const TASK_MODES = new Set([
   "blind_generation",
   "semantic_review_findings",
   "semantic_review_merge",
-  "visual_audit",
   "visual_audit_findings",
   "visual_audit_merge",
   "reference_review"
 ]);
 
-const DEFAULT_QUALITY_PROFILE_BY_MODE = Object.freeze(Object.fromEntries(
-  [...TASK_MODES].map((mode) => [mode, "sol-high"])
-));
+// Every task mode shares the same default quality profile; the per-mode map
+// was collapsed once the six entries converged to one value.
+const DEFAULT_QUALITY_PROFILE = "sol-high";
 const RETRYABLE_ATTEMPTS_PER_PROVIDER = 2;
 const nextSlotIndexByPresetProfile = new Map();
 
@@ -84,12 +91,12 @@ export function normalizeQualityProfile(value = "auto") {
   return String(value).trim().toLowerCase();
 }
 
-function resolveQualityProfile(mode, requestedQualityProfile = "auto") {
+function resolveQualityProfile(requestedQualityProfile = "auto") {
   const normalized = normalizeQualityProfile(requestedQualityProfile);
   if (!QUALITY_PROFILE_NAMES.has(normalized)) {
     throw new Error(`qualityProfile must be auto or one of ${Object.keys(QUALITY_PROFILES).join(", ")}.`);
   }
-  return normalized === "auto" ? DEFAULT_QUALITY_PROFILE_BY_MODE[mode] : normalized;
+  return normalized === "auto" ? DEFAULT_QUALITY_PROFILE : normalized;
 }
 
 function resolveExecutionSlots(provider, preset, profile, config = {}) {
@@ -136,10 +143,11 @@ function routeConnections(config, target) {
 
 function providersForPresetProfile(config, preset, profile, target) {
   const requiredProfile = QUALITY_PROFILES[profile];
+  const model = config.modelFamilies?.[preset] ?? requiredProfile.model;
   if (config.presetSlotsExplicit !== true) {
     return config.providers
       .filter((provider) => provider.lane === "ai")
-      .filter((provider) => provider.visionModel === requiredProfile.model
+      .filter((provider) => modelFamilyForName(provider.visionModel) === preset
         && provider.reasoningEffort === requiredProfile.reasoningEffort)
       .filter((provider) => target === "all"
         || (target === "primary" && provider.role === "primary")
@@ -149,6 +157,8 @@ function providersForPresetProfile(config, preset, profile, target) {
         const executionSlots = resolveExecutionSlots(provider, preset, profile, config);
         return {
           ...provider,
+          textModel: model,
+          visionModel: model,
           qualityProfile: profile,
           preset,
           executionSlots,
@@ -161,8 +171,8 @@ function providersForPresetProfile(config, preset, profile, target) {
     const executionSlots = resolveExecutionSlots(provider, preset, profile, config);
     return {
       ...provider,
-      textModel: requiredProfile.model,
-      visionModel: requiredProfile.model,
+      textModel: model,
+      visionModel: model,
       reasoningEffort: requiredProfile.reasoningEffort,
       qualityProfile: profile,
       preset,
@@ -175,6 +185,11 @@ function providersForPresetProfile(config, preset, profile, target) {
 export function inferAnswerMode(options = {}) {
   if (TASK_MODES.has(options.mode)) {
     return options.mode;
+  }
+  if (typeof options.mode === "string" && options.mode.length > 0) {
+    // Unknown explicit modes (including the removed whole-paper visual_audit
+    // rewrite) must not fall through to blind generation.
+    throw new Error(`Unknown answer mode: ${options.mode}`);
   }
   if (options.semanticFindingsOnly) {
     return "semantic_review_findings";
@@ -189,7 +204,10 @@ export function inferAnswerMode(options = {}) {
     return "visual_audit_merge";
   }
   if (options.auditImagesDir || options.auditImagePaths?.length > 0) {
-    return "visual_audit";
+    // The whole-paper visual_audit rewrite mode was removed: audit images are
+    // only meaningful for the findings-only pass, so an orphan images dir is a
+    // caller bug and must fail closed instead of silently re-solving the paper.
+    throw new Error("audit images without auditFindingsOnly are no longer supported; pass auditFindingsOnly for visual_audit_findings.");
   }
   if (options.referenceImagesDir || options.referenceImagePaths?.length > 0) {
     return "reference_review";
@@ -199,7 +217,7 @@ export function inferAnswerMode(options = {}) {
 
 export function selectAnswerRoute(config, modeOrOptions = {}, target = "all", requestedQualityProfile = "auto", presetHealth = null) {
   const mode = typeof modeOrOptions === "string" ? modeOrOptions : inferAnswerMode(modeOrOptions);
-  const qualityProfile = resolveQualityProfile(mode, requestedQualityProfile);
+  const qualityProfile = resolveQualityProfile(requestedQualityProfile);
   const requestedPreset = presetForProfile(qualityProfile);
   const requestedTier = tierForProfile(qualityProfile);
   const presetRoutes = presetOrderForRequest(
@@ -236,7 +254,7 @@ export function selectAnswerRoute(config, modeOrOptions = {}, target = "all", re
     orderedExecutionSlots: initialRoute.orderedExecutionSlots,
     executionSlotCount: Number.isInteger(config.executionSlotCount)
       ? config.executionSlotCount
-      : DEFAULT_EXECUTION_SLOT_COUNT,
+      : EXECUTION_SLOT_COUNT,
     presetRoutes,
     providers: initialRoute.providers
   };
@@ -302,49 +320,6 @@ async function callProviderInSharedSlot(config, provider, requestOptions, attemp
   }
 }
 
-function providerOrder(role) {
-  if (role === "primary") {
-    return 0;
-  }
-  const match = role.match(/^fallback_(\d+)$/);
-  return match ? Number(match[1]) : 999;
-}
-
-function extractTextOutput(parsed) {
-  if (typeof parsed.output_text === "string") {
-    return parsed.output_text;
-  }
-  if (Array.isArray(parsed.output)) {
-    const parts = [];
-    for (const item of parsed.output) {
-      for (const part of Array.isArray(item?.content) ? item.content : []) {
-        if (typeof part?.text === "string") {
-          parts.push(part.text);
-        }
-      }
-    }
-    if (parts.length > 0) {
-      return parts.join("");
-    }
-  }
-  const content = Array.isArray(parsed.choices) ? parsed.choices[0]?.message?.content : null;
-  if (typeof content === "string") {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    return content.map((part) => part?.text ?? "").join("");
-  }
-  return "";
-}
-
-function summarizeBody(bodyText) {
-  try {
-    return JSON.stringify(JSON.parse(bodyText)).slice(0, 500);
-  } catch {
-    return bodyText.slice(0, 500);
-  }
-}
-
 function summarizeRequestError(error) {
   const message = error instanceof Error ? error.message : String(error);
   const cause = error && typeof error === "object" ? error.cause : null;
@@ -392,10 +367,15 @@ function parseRetryAfterMs(headers) {
     return 0;
   }
   const seconds = Number(raw);
-  if (!Number.isFinite(seconds) || seconds < 0) {
-    return 0;
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(seconds * 1000, 30_000);
   }
-  return Math.min(seconds * 1000, 30_000);
+  // RFC 7231 also allows an HTTP-date, which Number() cannot parse.
+  const retryAt = Date.parse(raw);
+  if (Number.isFinite(retryAt)) {
+    return Math.min(Math.max(retryAt - Date.now(), 0), 30_000);
+  }
+  return 0;
 }
 
 export function normalizeDetailForProvider(detail, visionModel) {
@@ -407,6 +387,10 @@ export function normalizeDetailForProvider(detail, visionModel) {
   return /^gpt-5\.6(?:-|$)/iu.test(visionModel ?? "") ? "original" : "high";
 }
 
+// Page images are inlined as base64, so an oversized file would multiply into
+// a request the provider rejects (or that exhausts memory) before any check.
+const maxInlineImageBytes = 24 * 1024 * 1024;
+
 function imageDataUrl(imagePath) {
   const extension = path.extname(imagePath).toLowerCase();
   const mimeType = extension === ".png"
@@ -414,6 +398,12 @@ function imageDataUrl(imagePath) {
     : extension === ".webp"
       ? "image/webp"
       : "image/jpeg";
+  const { size } = fs.statSync(imagePath);
+  if (size > maxInlineImageBytes) {
+    throw Object.assign(new Error(
+      `Image is too large to inline: ${imagePath} is ${size} bytes (limit ${maxInlineImageBytes}).`
+    ), { providerImageInputFailure: true });
+  }
   return `data:${mimeType};base64,${fs.readFileSync(imagePath).toString("base64")}`;
 }
 
@@ -480,6 +470,24 @@ export function buildAnswerRequestBody(provider, options) {
   };
 }
 
+// One shape for every attempt receipt, success or failure; overrides replace
+// the failure defaults so call sites only state what differs.
+function attemptResult(provider, options, startedAt, requestBody, overrides = {}) {
+  return {
+    provider: provider.role,
+    model: provider.visionModel,
+    reasoningEffort: provider.reasoningEffort || null,
+    attemptNumber: options.attemptNumber ?? 1,
+    durationMs: Date.now() - startedAt,
+    requestBytes: requestBody === null ? 0 : Buffer.byteLength(requestBody),
+    transport: options.transportPolicy,
+    ok: false,
+    retryable: true,
+    status: null,
+    ...overrides
+  };
+}
+
 async function callProvider(provider, options) {
   const endpointPath = provider.visionSurface === "chat_completions" ? "chat/completions" : "responses";
   const endpoint = `${provider.baseUrl.replace(/\/+$/, "")}/${endpointPath}`;
@@ -507,87 +515,48 @@ async function callProvider(provider, options) {
       },
       body: requestBody
     });
-    const bodyText = await response.text();
+    const bodyText = await readResponseTextCapped(response);
     if (!response.ok) {
-      return {
-        provider: provider.role,
-        model: provider.visionModel,
-        reasoningEffort: provider.reasoningEffort || null,
-        attemptNumber: options.attemptNumber ?? 1,
-        durationMs: Date.now() - startedAt,
-        requestBytes: Buffer.byteLength(requestBody),
-        transport: options.transportPolicy,
-        ok: false,
+      return attemptResult(provider, options, startedAt, requestBody, {
         retryable: isRetryableGatewayFailure(response.status),
         status: response.status,
         retryAfterMs: parseRetryAfterMs(response.headers),
-        error: summarizeBody(bodyText)
-      };
+        error: summarizeProviderErrorBody(bodyText)
+      });
     }
     let parsed;
     try {
       parsed = JSON.parse(bodyText);
     } catch (error) {
-      return {
-        provider: provider.role,
-        model: provider.visionModel,
-        reasoningEffort: provider.reasoningEffort || null,
-        attemptNumber: options.attemptNumber ?? 1,
-        durationMs: Date.now() - startedAt,
-        requestBytes: Buffer.byteLength(requestBody),
-        transport: options.transportPolicy,
-        ok: false,
-        retryable: true,
+      return attemptResult(provider, options, startedAt, requestBody, {
         status: response.status,
         error: `Provider response was not JSON: ${error instanceof Error ? error.message : String(error)}`
-      };
+      });
     }
     const truncationError = detectTruncation(parsed, provider, options.maxOutputTokens);
     if (truncationError) {
-      return {
-        provider: provider.role,
-        model: provider.visionModel,
-        reasoningEffort: provider.reasoningEffort || null,
-        attemptNumber: options.attemptNumber ?? 1,
-        durationMs: Date.now() - startedAt,
-        requestBytes: Buffer.byteLength(requestBody),
-        transport: options.transportPolicy,
-        ok: false,
-        retryable: true,
+      return attemptResult(provider, options, startedAt, requestBody, {
         status: response.status,
         answerMarkdown: "",
         error: truncationError
-      };
+      });
     }
     const answerMarkdown = normalizeAnswerMarkdown(extractTextOutput(parsed));
-    return {
-      provider: provider.role,
-      model: provider.visionModel,
-      reasoningEffort: provider.reasoningEffort || null,
-      attemptNumber: options.attemptNumber ?? 1,
-      durationMs: Date.now() - startedAt,
-      requestBytes: Buffer.byteLength(requestBody),
-      transport: options.transportPolicy,
+    return attemptResult(provider, options, startedAt, requestBody, {
       ok: answerMarkdown.length > 0,
       retryable: answerMarkdown.length === 0,
       status: response.status,
       answerMarkdown,
       error: answerMarkdown.length > 0 ? "" : "Provider response did not contain answer Markdown."
-    };
+    });
   } catch (error) {
-    return {
-      provider: provider.role,
-      model: provider.visionModel,
-      reasoningEffort: provider.reasoningEffort || null,
-      attemptNumber: options.attemptNumber ?? 1,
-      durationMs: Date.now() - startedAt,
-      requestBytes: Buffer.byteLength(requestBody),
-      transport: options.transportPolicy,
-      ok: false,
-      retryable: true,
-      status: null,
-      error: summarizeRequestError(error)
-    };
+    return attemptResult(provider, options, startedAt, requestBody, {
+      error: summarizeRequestError(error),
+      // An oversized response is deterministic for this endpoint; failing over
+      // without re-downloading is the point of the cap.
+      retryable: error?.providerResponseOverSizeLimit !== true
+        && error?.providerImageInputFailure !== true
+    });
   } finally {
     clearTimeout(timeout);
   }
@@ -627,19 +596,13 @@ export async function requestAnswerWithFailover(config, options) {
         if (!(error instanceof ExecutionSlotTimeoutError)) {
           throw error;
         }
-        attempt = {
-          provider: provider.role,
-          model: provider.visionModel,
-          reasoningEffort: provider.reasoningEffort || null,
-          attemptNumber,
-          durationMs: Date.now() - attemptStartedAt,
-          requestBytes: 0,
-          transport: requestOptions.transportPolicy,
-          ok: false,
-          retryable: true,
-          status: null,
-          error: error.message
-        };
+        attempt = attemptResult(
+          provider,
+          { ...requestOptions, attemptNumber },
+          attemptStartedAt,
+          null,
+          { error: error.message }
+        );
       }
         attempt.executionSlot = provider.executionSlot;
         attempt.qualityProfile = provider.qualityProfile;
@@ -680,7 +643,7 @@ export async function requestAnswerWithFailover(config, options) {
               ? defaultRateLimitBackoffMs
               : 0;
           if (backoffMs > 0) {
-            await new Promise((resolve) => setTimeout(resolve, backoffMs));
+            await sleep(backoffMs);
           }
         }
       }

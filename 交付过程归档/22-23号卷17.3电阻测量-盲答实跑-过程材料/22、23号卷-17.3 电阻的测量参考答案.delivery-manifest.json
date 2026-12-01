@@ -1,0 +1,93 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "delivery-manifest",
+  "generatedAt": "2026-11-16T07:42:49.682Z",
+  "snapshotId": "snapshot-742e5f1970115511",
+  "snapshotPath": "22、23号卷-17.3 电阻的测量参考答案.snapshot.json",
+  "snapshot": {
+    "id": "snapshot-742e5f1970115511",
+    "version": "v8.23",
+    "profile": "classroom"
+  },
+  "subjectPack": "junior-physics-answer",
+  "profile": "classroom",
+  "input": "22、23号卷-17.3 电阻的测量参考答案.md",
+  "output": "22、23号卷-17.3 电阻的测量参考答案.pdf",
+  "review": {
+    "outputDir": "22、23号卷-17.3 电阻的测量参考答案.review",
+    "manifestPath": "22、23号卷-17.3 电阻的测量参考答案.review/manifest.json",
+    "scale": "2.0"
+  },
+  "ocr": {
+    "status": "not-requested",
+    "pageCount": 3
+  },
+  "graphics": {
+    "items": []
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "input": {
+      "path": "22、23号卷-17.3 电阻的测量参考答案.md",
+      "bytes": 3330,
+      "sha256": "e6cb8c4d758048387cb28b661974ceda7902fab2a7c0df4c2c05c4c100696834"
+    },
+    "output": {
+      "path": "22、23号卷-17.3 电阻的测量参考答案.pdf",
+      "bytes": 120842,
+      "sha256": "f48ec6af3e28d585733e30ce4a986f3e12f2735e478842f4d51aa59ee317f79e"
+    },
+    "snapshot": {
+      "path": "22、23号卷-17.3 电阻的测量参考答案.snapshot.json",
+      "bytes": 8222,
+      "sha256": "18bc93aa2532980654c22cf5182c027d2ba13ca30707c81fadbcc5e89417fc47"
+    },
+    "reviewFiles": [
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-001.png",
+        "bytes": 210059,
+        "sha256": "49ab2f8fac67240ccad1d9a463ce91d35fe44e1778167bae7f536619198ee15b"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-001.text-layer.txt",
+        "bytes": 801,
+        "sha256": "ef54bfafb5f4512d67e6f9afab6e390dc9854ef123830c11ba79dc36ff005405"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-002.png",
+        "bytes": 240646,
+        "sha256": "0e243bdd778da0e1393105ae4ea7912e3549af3d0435223999f61a510d8a7f52"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-002.text-layer.txt",
+        "bytes": 956,
+        "sha256": "aa44c5d087f440ea7655b2da150ce1cb62973544794bfcf3ecbc0eff847cdb67"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-003.png",
+        "bytes": 222556,
+        "sha256": "d1521f0bb956b5d5659d3ad52e91a809436c48c8f757eebb1bab3cf7756fe68c"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/22、23号卷-17.3 电阻的测量参考答案.page-003.text-layer.txt",
+        "bytes": 896,
+        "sha256": "441fa7935808b2083861f66be0712bdb7f8eb33a980a6b619e2e3df6b01a0747"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/manifest.json",
+        "bytes": 3474,
+        "sha256": "6be4625e069b902f9de5cb9f05bec6e6f19d6f58ae80014c1e6db7edb035828a"
+      },
+      {
+        "path": "22、23号卷-17.3 电阻的测量参考答案.review/review.html",
+        "bytes": 2037,
+        "sha256": "a670cde8b542ac08d16e5274cfd4d9b97d6afea16c32b22f127181b512dae9a8"
+      }
+    ]
+  },
+  "status": {
+    "toolchainPassed": true,
+    "deliveryComplete": true,
+    "reviewArtifactReady": true
+  }
+}

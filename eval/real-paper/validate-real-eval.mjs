@@ -8,7 +8,14 @@ const defaultRepoRoot = path.resolve(moduleDirectory, "..", "..");
 const baselineDirectory = path.join(moduleDirectory, "baselines");
 const allowedStageStatuses = new Set(["evaluated", "not_run"]);
 const allowedCaseResults = new Set(["pass", "fail", "not_evaluated"]);
-const allowedModels = new Set(["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]);
+const allowedModels = new Set([
+  "gpt-5.6-sol",
+  "gpt-5.6-terra",
+  "gpt-5.6-luna",
+  "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6-luna"
+]);
 const allowedReasoningEfforts = new Set(["low", "medium", "high", "xhigh"]);
 
 function fail(message) {
@@ -88,8 +95,11 @@ export function validateBaselineShape(baseline) {
     }
   }
 
-  if (Object.values(baseline.stages.referenceReview.cases).some((result) => result !== "pass")) {
-    fail("referenceReview must record pass for every target question in a verified baseline.");
+  // A checked-in baseline is a verified baseline: referenceReview may not sit
+  // at "not_run" here even though the shape allows it for in-flight stages.
+  if (baseline.stages.referenceReview.status !== "evaluated"
+      || Object.values(baseline.stages.referenceReview.cases).some((result) => result !== "pass")) {
+    fail("referenceReview must be evaluated and record pass for every target question in a verified baseline.");
   }
   if (typeof baseline.teacherAccepted !== "boolean") fail("teacherAccepted must be boolean.");
   return baseline;

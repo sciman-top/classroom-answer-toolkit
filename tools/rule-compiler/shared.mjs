@@ -1,15 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { writeTextFileAtomic } from "../atomic-write.mjs";
-import { sha256Hex } from "../shared.mjs";
+import { repositoryRoot as repoRoot, sha256Hex } from "../shared.mjs";
 
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
 const subjectPackAliases = new Map([
   ["physics-answer", "junior-physics-answer"]
 ]);
+const subjectPackNamePattern = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 
 export function normalizeSubjectPackName(subjectPack, fallback = "junior-physics-answer") {
   if (typeof subjectPack !== "string" || subjectPack.trim().length === 0) {
@@ -17,7 +15,18 @@ export function normalizeSubjectPackName(subjectPack, fallback = "junior-physics
   }
 
   const trimmed = subjectPack.trim();
-  return subjectPackAliases.get(trimmed) ?? trimmed;
+  const canonical = subjectPackAliases.get(trimmed) ?? trimmed;
+
+  // The value is concatenated into repository paths such as
+  // prompts/<pack>/manifest.json, so an unvalidated name ("../../x") would read
+  // and write outside the repository. Subject pack ids are kebab-case only.
+  if (!subjectPackNamePattern.test(canonical)) {
+    throw new Error(
+      `Invalid subject pack id: ${JSON.stringify(subjectPack)}. Expected lowercase kebab-case, e.g. "junior-physics-answer".`
+    );
+  }
+
+  return canonical;
 }
 
 export function getDefaultSubjectPackName() {
@@ -28,9 +37,7 @@ export function resolveRepoPath(relativePath) {
   return path.resolve(repoRoot, relativePath);
 }
 
-export function readJsonFile(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
-}
+export { readJsonFile } from "../shared.mjs";
 
 export function writeJsonFile(filePath, value) {
   writeTextFileAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);

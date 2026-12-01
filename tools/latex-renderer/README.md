@@ -2,6 +2,18 @@
 
 This folder contains the lightweight local toolchain used by the answer workflow.
 
+## Layout
+
+- Root `*.mjs` files are CLI entry points (package.json scripts, workflow
+  callers, and .NET integration tests spawn or reference them by these paths).
+- `lib/*.mjs` holds pure library modules with no CLI side effects; a module
+  moves to `lib/` only when nothing outside this package executes it as a
+  script. Library tests live in `lib/` next to their subject; CLI tests stay at
+  the root next to their entry point.
+
+New rendering/validation logic goes in `lib/`; only a genuinely new operator
+command justifies a new root entry point.
+
 ## Render final answer PDF
 
 ```powershell
@@ -46,6 +58,12 @@ This one command will:
 The packaged `<pdf-base>.review/` directory is always retained. Use
 `--keep-review` only when you also want to retain the repository-local
 `.pdf-review/` debugging copy after a successful run.
+
+An existing delivery at the target PDF is only replaced silently when the
+input Markdown bytes are unchanged (an idempotent refresh). A different
+input — a wrong output argument, or another Markdown copied onto the same
+name — fails with a "Refusing to replace" error; re-run with `--force` to
+replace the bound PDF, review set, snapshot, and manifest intentionally.
 
 The validator still accepts legacy manifest `1.0` files. New deliveries always
 write `1.1`; changing any bound file after delivery causes validation to fail.
@@ -157,24 +175,16 @@ Current checks focus on the most common hard failures:
 - executable raw HTML
 - overly long plain-text lines as warnings
 
-These automated checks are derived from the current v8.18 production spec and
+These automated checks are derived from the current v8.23 production spec and
 now anchor to structured assets under `prompts/junior-physics-answer/` plus fixed eval
 cases under `eval/junior-physics-answer/`.
 
 ## Minimal visual regression
 
-The repository now includes a lightweight first-page regression for the smoke
-fixture:
-
-```powershell
-npm --prefix tools/latex-renderer run visual:smoke
-```
-
-Behavior:
-
-- first run creates baseline images for both `classroom` and `compact`;
-- later runs compare the current first-page render against those baselines;
-- failure indicates a visual change large enough to inspect manually.
+Visual regression runs via `npm --prefix tools/latex-renderer run test:visual`
+(`visual-regression.mjs`, also exposed as `visual:compare`); the former
+`visual:smoke` one-shot entry was removed with its deprecated `visualSmoke`
+manifest fields on 2026-10-09.
 
 ## Eval suite
 

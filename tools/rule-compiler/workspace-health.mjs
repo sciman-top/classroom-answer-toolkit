@@ -1,12 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { listSubjectPacks, primarySubjectPackAssetId } from "./subject-pack-registry.mjs";
-import { parseArgvFlags } from "../shared.mjs";
-
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
+import { isDirectInvocation, parseArgvFlags, repositoryRoot as repoRoot } from "../shared.mjs";
 
 const SPEC_VERSION_PATTERN = /(?:^|[-_])v(\d+\.\d+)(?:[-_]|\.md$)/;
 
@@ -60,6 +56,36 @@ function readEvalSnapshotId(evalResult, profile) {
   return null;
 }
 
+// The teacher's only setup step is filling their own key into the seeded .env,
+// so health reports key PRESENCE (never its value). A missing file is
+// structural (the installer seeds it, dev setup generates it); an unfilled key
+// is pending setup, not breakage — it surfaces through the summary hint and
+// must not turn the workspace unhealthy (the packaged smoke ships a keyless
+// seed).
+const TEACHER_API_KEY_FIELD = "CLASSROOM_TOOLKIT_AI_PRIMARY_API_KEY";
+
+function readEnvSetupStatus(repositoryRoot) {
+  let content;
+  try {
+    content = fs.readFileSync(path.join(repositoryRoot, ".env"), "utf8");
+  } catch {
+    return { fileExists: false, apiKeyConfigured: false };
+  }
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line.length === 0 || line.startsWith("#")) {
+      continue;
+    }
+    const separator = line.indexOf("=");
+    if (separator <= 0 || line.slice(0, separator).trim() !== TEACHER_API_KEY_FIELD) {
+      continue;
+    }
+    const value = line.slice(separator + 1).trim().replace(/^["']|["']$/g, "");
+    return { fileExists: true, apiKeyConfigured: value.length > 0 };
+  }
+  return { fileExists: true, apiKeyConfigured: false };
+}
+
 function readEvalStatus(evalResultsPath, profile) {
   if (!fs.existsSync(evalResultsPath)) {
     return { exists: false, ok: false, assetVersion: null, caseCount: 0, snapshotId: null };
@@ -80,6 +106,10 @@ function readEvalStatus(evalResultsPath, profile) {
 export function buildWorkspaceHealthReport({ subjectPack: requestedSubjectPack, repositoryRoot = repoRoot } = {}) {
   const issues = [];
   const isPackagedRuntime = fs.existsSync(path.join(repositoryRoot, "runtime-manifest.json"));
+  const envSetup = readEnvSetupStatus(repositoryRoot);
+  if (!envSetup.fileExists) {
+    issues.push("缺少 .env 配置文件（安装包自带模板，开发工作区由 setup 生成）。");
+  }
   let packs;
   try {
     packs = listSubjectPacks({ repositoryRoot });
@@ -98,6 +128,10 @@ export function buildWorkspaceHealthReport({ subjectPack: requestedSubjectPack, 
       evalExists: false,
       evalOk: false,
       evalCaseCount: 0,
+      apiKeyConfigured: false,
+      aiConfigured: false,
+      cloudEgressConfigured: false,
+      workflowsEnabled: false,
       summary: `无法读取 subject pack 注册表：${error.message}`,
       issues: [`无法读取 subject pack 注册表：${error.message}`]
     };
@@ -151,9 +185,54 @@ export function buildWorkspaceHealthReport({ subjectPack: requestedSubjectPack, 
   }
 
   const uniqueIssues = [...new Set(issues)];
-  const summary = uniqueIssues.length === 0
-    ? "规则快照、评测结果与最新规范已对齐。"
-    : uniqueIssues.join("；");
+  const setupHint = envSetup.apiKeyConfigured
+    ? ""
+    : `尚未配置 AI 密钥：用记事本打开 ${path.join(repositoryRoot, ".env")}，填入自备 API key（${TEACHER_API_KEY_FIELD}、BASE_URL 等），并把 CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED 改为 true，保存后重新体检。`;
+  const toolchainReady = uniqueIssues.length === 0;
+  const aiConfigured = envSetup.apiKeyConfigured;
+  const referenceReviewedDelivery = aiConfigured
+    ? "答案可信度仍须参考复核或教师验收，不能由工具链通过自动推导。"
+    : "当前仅能重新排版已有 Markdown；从原卷生成答案尚不可用。";
+  const setupParts = [];
+  if (envSetup.fileExists && !envSetup.apiKeyConfigured) {
+    setupParts.push("AI 密钥未配置：本地排版可用，真实答案生成不可用。");
+  }
+  // Mirror the gateway's env parsing (stripOptionalQuotes + inline-comment
+  // stripping in validate-config.mjs): quoted values like "true" or a value
+  // followed by a comment are accepted there and by the workflow's PowerShell
+  // gate, so the health check must not report them as disabled.
+  const egressEnabled = (() => {
+    let envText = "";
+    try {
+      envText = fs.readFileSync(path.join(repositoryRoot, ".env"), "utf8");
+    } catch {
+      return false;
+    }
+    const line = envText
+      .split(/\r?\n/u)
+      .reverse()
+      .find((candidate) => /^\s*CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED\s*=/iu.test(candidate));
+    if (!line) {
+      return false;
+    }
+    let value = line.slice(line.indexOf("=") + 1).trim();
+    value = value.replace(/\s+#.*$/u, "").trim();
+    if (value.length >= 2 && ((value[0] === "\"" && value.at(-1) === "\"") || (value[0] === "'" && value.at(-1) === "'"))) {
+      value = value.slice(1, -1);
+    }
+    return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
+  })();
+  if (envSetup.fileExists && !egressEnabled) {
+    setupParts.push("云出网未启用：每次真实运行仍须显式授权。");
+  }
+  const summary = [
+    toolchainReady
+      ? `工具链、快照与固定回归已对齐；${referenceReviewedDelivery}`
+      : [],
+    ...uniqueIssues,
+    envSetup.apiKeyConfigured ? "" : setupHint,
+    ...setupParts
+  ].flat().filter(Boolean).join("；");
 
   return {
     primarySubjectPack: pack?.assetId ?? primarySubjectPackAssetId,
@@ -161,12 +240,16 @@ export function buildWorkspaceHealthReport({ subjectPack: requestedSubjectPack, 
     latestProductionSpecVersion: latestVersion === null ? null : `v${latestVersion}`,
     assetVersion: manifestVersion,
     snapshotExists: snapshotStatus.exists,
-            snapshotPath: pack?.snapshotPath ?? path.join(repositoryRoot, ".snapshot-cache", "resolved-snapshot.json"),
+    snapshotPath: pack?.snapshotPath ?? path.join(repositoryRoot, ".snapshot-cache", "resolved-snapshot.json"),
     snapshotVersion: snapshotStatus.version,
     snapshotProfile: snapshotStatus.profile,
     evalExists: evalStatus.exists,
     evalOk: evalStatus.ok,
     evalCaseCount: evalStatus.caseCount,
+    apiKeyConfigured: aiConfigured,
+    aiConfigured,
+    cloudEgressConfigured: egressEnabled,
+    workflowsEnabled: aiConfigured,
     summary,
     issues: uniqueIssues
   };
@@ -180,6 +263,6 @@ function main() {
   console.log(JSON.stringify(buildWorkspaceHealthReport({ subjectPack: options.subjectPack }), null, 2));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectInvocation(import.meta.url)) {
   main();
 }

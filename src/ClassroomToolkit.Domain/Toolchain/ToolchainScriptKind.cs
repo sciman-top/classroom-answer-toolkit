@@ -1,8 +1,0 @@
-namespace ClassroomToolkit.Domain.Toolchain;
-
-public enum ToolchainScriptKind
-{
-    Bootstrap = 0,
-    Check = 1,
-    Deliver = 2
-}

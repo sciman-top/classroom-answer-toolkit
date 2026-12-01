@@ -125,6 +125,10 @@ function validatePrimitive(value, schema, currentPath, state) {
     state.errors.push(`${formatPath(currentPath)} should have length >= ${schema.minLength}.`);
   }
 
+  if (actualType === "string" && Number.isInteger(schema.maxLength) && value.length > schema.maxLength) {
+    state.errors.push(`${formatPath(currentPath)} should have length <= ${schema.maxLength}.`);
+  }
+
   if (actualType === "string" && typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value)) {
     state.errors.push(`${formatPath(currentPath)} should match pattern ${schema.pattern}.`);
   }
@@ -153,6 +157,22 @@ function validateValue(value, schema, currentPath, state) {
 
   if (!effectiveSchema || typeof effectiveSchema !== "object") {
     return;
+  }
+
+  if (Array.isArray(effectiveSchema.allOf)) {
+    for (const branch of effectiveSchema.allOf) {
+      validateValue(value, branch, currentPath, nextState);
+    }
+  }
+
+  if (effectiveSchema.if && typeof effectiveSchema.if === "object") {
+    const ifState = { ...nextState, errors: [] };
+    validateValue(value, effectiveSchema.if, currentPath, ifState);
+    if (ifState.errors.length === 0 && effectiveSchema.then) {
+      validateValue(value, effectiveSchema.then, currentPath, nextState);
+    } else if (ifState.errors.length > 0 && effectiveSchema.else) {
+      validateValue(value, effectiveSchema.else, currentPath, nextState);
+    }
   }
 
   if (Array.isArray(effectiveSchema.anyOf)) {

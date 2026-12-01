@@ -1,3 +1,4 @@
+#requires -Version 7
 function Get-RelativePath {
     param(
         [Parameter(Mandatory = $true)]
@@ -32,10 +33,23 @@ function Get-SubjectPackMetadata {
         throw "Subject pack registry tool not found: $registryScript"
     }
 
-    $registryOutput = @(& node $registryScript 2>&1)
-    if ($LASTEXITCODE -ne 0) {
-        $diagnostics = (($registryOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
-        throw "Subject pack registry failed with exit code $LASTEXITCODE`: $registryScript`n$diagnostics"
+    # stdout is captured alone so a node warning on a healthy run can never
+    # corrupt the JSON parse; stderr goes to a temp file for the failure branch.
+    $stderrPath = Join-Path ([IO.Path]::GetTempPath()) ("subject-pack-registry-{0}.err" -f [Guid]::NewGuid().ToString("N"))
+    try {
+        $registryOutput = @(& node $registryScript 2>$stderrPath)
+        if ($LASTEXITCODE -ne 0) {
+            $diagnostics = if (Test-Path -LiteralPath $stderrPath -PathType Leaf) {
+                ((Get-Content -LiteralPath $stderrPath -Raw) ?? "").Trim()
+            }
+            else {
+                ""
+            }
+            throw "Subject pack registry failed with exit code $LASTEXITCODE`: $registryScript`n$diagnostics"
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
     }
 
     $registryJson = ($registryOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
@@ -72,4 +86,29 @@ function Get-SubjectPackSnapshotOutputPath {
     $fileNameWithoutExtension = [System.IO.Path]::GetFileNameWithoutExtension($snapshotPath)
     $extension = [System.IO.Path]::GetExtension($snapshotPath)
     return Join-Path $directoryPath ("{0}.{1}{2}" -f $fileNameWithoutExtension, $Profile, $extension)
+}
+
+# Compiles every profile snapshot for the given packs. setup-development.ps1
+# uses this on the -SkipCore path: without it, bootstrap's -SkipSnapshots plus a
+# skipped Core gate would leave the workspace with a stale or missing snapshot
+# and no warning at all.
+function Invoke-SubjectPackSnapshotCompile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$RepositoryRoot,
+        [Parameter(Mandatory = $true)]
+        [array]$SubjectPacks
+    )
+
+    foreach ($subjectPack in $SubjectPacks) {
+        foreach ($profile in $subjectPack.Profiles) {
+            $outputPath = Get-SubjectPackSnapshotOutputPath -SubjectPack $subjectPack -Profile $profile
+            $relativeOutputPath = Get-RelativePath -BasePath $RepositoryRoot -TargetPath $outputPath
+            Write-Host ("[snapshot] {0}/{1}" -f $subjectPack.AssetId, $profile)
+            & node (Join-Path $RepositoryRoot "tools/rule-compiler/compile-snapshot.mjs") --subject-pack $subjectPack.AssetId --profile $profile --out $relativeOutputPath
+            if ($LASTEXITCODE -ne 0) {
+                throw ("Snapshot compilation failed for {0}/{1}." -f $subjectPack.AssetId, $profile)
+            }
+        }
+    }
 }

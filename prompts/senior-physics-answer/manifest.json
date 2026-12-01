@@ -4,6 +4,10 @@
   "displayName": "高中物理试卷参考答案生成与渲染",
   "version": "v1.1",
   "status": "active",
+  "workflow": {
+    "liveAnswers": true,
+    "requiresExplicitCloudEgress": true
+  },
   "locale": "zh-CN",
   "domain": "senior-high-school-physics",
   "kind": "subject-pack",
@@ -18,8 +22,6 @@
   "entry": {
     "rulesDir": "./rules",
     "profilesDir": "./profiles",
-    "overridesDir": "./overrides",
-    "migrationsDir": "./migrations",
     "snapshotCache": "../../.snapshot-cache/resolved-snapshot.senior-physics.json"
   },
   "evaluation": {
@@ -33,7 +35,6 @@
     "validator": "../../tools/latex-renderer/validate-answer-markdown.mjs",
     "evalRunner": "../../tools/latex-renderer/eval-answer-fixtures.mjs",
     "renderer": "../../tools/latex-renderer/render-md-latex.mjs",
-    "deliver": "../../tools/latex-renderer/deliver-answer.mjs",
-    "visualSmoke": "../../tools/latex-renderer/visual-regression-smoke.mjs"
+    "deliver": "../../tools/latex-renderer/deliver-answer.mjs"
   }
 }

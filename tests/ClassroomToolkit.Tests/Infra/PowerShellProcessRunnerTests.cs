@@ -1,10 +1,15 @@
 using System.Diagnostics;
 using System.Threading;
-using ClassroomToolkit.Infra.Process;
+using ClassroomToolkit.App.Services;
 using FluentAssertions;
 
 namespace ClassroomToolkit.Tests.Infra;
 
+// These lifecycle tests intentionally launch real node/pwsh children from PATH
+// and include multi-second timeouts plus a 30s orphan-process wait, so they
+// belong to the integration gate: keeping them in the ordinary gate made it
+// take minutes and contradicted the documented Focused/Core/Full split.
+[Trait("Gate", "ToolchainIntegration")]
 public sealed class PowerShellProcessRunnerTests
 {
     [Fact]
@@ -134,7 +139,12 @@ public sealed class PowerShellProcessRunnerTests
                     $"Set-Content -LiteralPath '{processIdPath.Replace("'", "''")}' -Value $PID; Start-Sleep -Seconds 30"
                 ],
                 Path.GetTempPath(),
-                timeout: TimeSpan.FromMilliseconds(500));
+                // The timeout starts when pwsh is launched, not after its script
+                // begins.  A cold Windows host can spend more than 500 ms loading
+                // pwsh before it reaches Set-Content, leaving no child PID for the
+                // lifecycle assertion below.  Five seconds preserves the timeout
+                // behavior under test while allowing the child to signal startup.
+                timeout: TimeSpan.FromSeconds(5));
 
             (await action.Should().ThrowAsync<TimeoutException>())
                 .Which.Message.Should().Contain("exceeded").And.Contain("pwsh").And.Contain("terminated");
@@ -228,6 +238,75 @@ public sealed class PowerShellProcessRunnerTests
             File.Delete(orphanScript);
             File.Delete(orphanPidPath);
         }
+    }
+
+    [Fact]
+    public async Task RunAsync_ForwardsOutputLinesWhileTheChildIsStillRunning()
+    {
+        // The WPF deliver surface depends on live per-line progress: a line that
+        // only appears after WaitForExit would leave the user staring at a
+        // status bar for the whole multi-minute render.
+        var runner = new PowerShellProcessRunner();
+        var lines = new List<string>();
+        var firstLineSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var continuePath = Path.Combine(Path.GetTempPath(), $"runner-continue-{Guid.NewGuid():N}.txt");
+        var script = "const fs=require('node:fs');const continuePath=process.argv[1];console.log('one');const wait=()=>{if(fs.existsSync(continuePath)){console.log('two');return;}setTimeout(wait,10);};wait();";
+
+        var runTask = runner.RunAsync(
+            "node",
+            ["-e", script, continuePath],
+            Path.GetTempPath(),
+            onOutputLine: line =>
+            {
+                lock (lines)
+                {
+                    lines.Add(line);
+                }
+
+                if (line == "one")
+                {
+                    firstLineSeen.TrySetResult();
+                }
+            });
+
+        var firstLineWasForwarded = false;
+        var runWasIncompleteWhenFirstLineWasForwarded = false;
+        try
+        {
+            await firstLineSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            firstLineWasForwarded = true;
+            // Keep the child alive until this test explicitly continues it, so
+            // scheduler delays cannot turn live forwarding into a false failure.
+            runWasIncompleteWhenFirstLineWasForwarded = !runTask.IsCompleted;
+        }
+        catch (TimeoutException)
+        {
+            // Release the child below, then assert that the live callback was
+            // missing. This keeps the subprocess from hanging on a failed test.
+        }
+        finally
+        {
+            await File.WriteAllTextAsync(continuePath, "continue");
+        }
+
+        ProcessRunResult result;
+        try
+        {
+            result = await runTask;
+        }
+        finally
+        {
+            File.Delete(continuePath);
+        }
+
+        firstLineWasForwarded.Should().BeTrue("the first output line should be forwarded before the child is released");
+        runWasIncompleteWhenFirstLineWasForwarded.Should().BeTrue("the child waits for this test before exiting");
+        lock (lines)
+        {
+            lines.Should().Equal("one", "two");
+        }
+
+        result.StandardOutput.Should().Contain("one").And.Contain("two");
     }
 
     // A cold pwsh start (AV scan, first-run JIT) can lag the 500ms timeout by a

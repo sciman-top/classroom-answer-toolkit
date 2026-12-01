@@ -3,19 +3,21 @@
 ## Canonical workflow
 
 ```text
-SourceExam
+SourceExam (PDF / DOCX)
+  -> DOCX dual-track: native XML/media parser + PDF conversion
   -> ordered page images
   -> Blind Candidate Markdown
   -> Visual Audit
-  -> optional Reference Review
+  -> optional Reference Review + lossless graphic extraction
+  -> exam-answer-ir.json (optional for PPTX)
   -> validator
-  -> PDF/review images
-  -> delivery-specific Snapshot + Delivery Manifest 1.1
+  -> 四件套交付：答案.md / 答案.pdf / 答案.docx (OMML + 无损答图) / 讲评课件.pptx (16:9 + OMML)
+  -> review images + delivery-specific Snapshot + Delivery Manifest 1.1
   -> Workflow Run Receipt
   -> optional Teacher Acceptance
 ```
 
-主链入口为 `scripts/run-live-answer-workflow.ps1`；AI 调用由 `tools/ai-gateway/answer-request.mjs` 承担；校验、排版、review 和 manifest 由 `tools/latex-renderer/` 承担。
+主链入口为 `scripts/run-live-answer-workflow.ps1`；AI 调用由 `tools/ai-gateway/answer-request.mjs` 承担；校验、排版、DOCX/PPTX 导出、review 和 manifest 由 `tools/latex-renderer/` 承担。
 
 ## Truth surfaces
 
@@ -35,14 +37,14 @@ SourceExam
 - `tools/ai-gateway`
 - `tools/latex-renderer`
 - renderer 内的 Tesseract.js OCR，仅作为明确请求时的辅助能力
-- App/Domain/Infra 三程序集的最小 WPF 桌面壳层
+- App 单项目的最小 WPF 桌面壳层，Domain/Infra 已并入 App
 
 ## Frozen and removal targets
 
 以下能力不属于当前产品主链：synthetic 视觉观察/诊断/语义投影链、visual-evidence 聚合信任链、sample flywheel、review queue、synthetic answer generator、image-generation provider lane、Typst migration contract 和实验 answer-graphics CLI。
 
 - 不得新增对这些模块的 schema、WPF 控件、gate 或 roadmap 承诺。
-- frozen 工具、专属 schema 和 fixture 已由 ARCH-101 从 active tree 删除；WPF DTO 与空项目由独立 ARCH-102 切片处理。
+- frozen 工具、专属 schema 和 fixture 已从 active tree 删除，WPF DTO 与空项目也已独立清理（两个切片的任务定义已按政策只留 Git 历史）。
 - Git 历史和 change-evidence 承担追溯；不把旧代码、临时渲染产物、`.answer-graphics/` 或根目录旧提示词复制到 active tree。
 
 ## Invariants
@@ -54,9 +56,9 @@ SourceExam
 - Reference Review 完成后才可称 Reference-reviewed Delivery；只有教师实际验收后才可称 Teacher Accepted。
 - WPF 不复制 Node 业务逻辑，不因缺少历史 review/trust 对象而扩建领域模型。
 - WPF 的 deliver 成功必须核对 manifest 的 input/output、subject-pack、profile 和本次生成时间；不能接受另一份 Markdown 或旧回执留下的产物。
-- developer/operator preview 仍是 repository-coupled companion；普通用户安装版和绿色版使用带 `runtime-manifest.json` 的版本化 runtime bundle，不依赖 Git 仓库标记。当前不采用 MSIX。
-- `simulated-acceptance` receipt 可以替代重复的工程操作演练：它必须使用隔离 loopback 资产驱动真实安装/更新/回滚/迁移脚本，并绑定当前提交与候选 manifest；它不能替代 publisher identity、线上发布、普通用户实机或 Teacher Accepted。
-- 2026-08-31 裁决：普通用户安装版与绿色便携版已获明确实施授权并复用同一 runtime bundle；本地安装/修复/卸载/便携 smoke、publisher identity、GitHub stable 发布和代表性普通用户验收仍是不同证据层。签名或代表性验收缺失时不得宣称 stable 已发布。
+- 分发通道只有 stable 四类（安装版、绿色便携版、源码包、私用迁移包）；developer/operator preview 已于 2026-10-10 退场。普通用户安装版和绿色版使用带 `runtime-manifest.json` 的版本化 runtime bundle，不依赖 Git 仓库标记。当前不采用 MSIX。
+- 可重复的本地安装、修复、卸载与便携启动验收由 loopback 隔离回放形成 `classroom-toolkit-ordinary-user-package-acceptance` 回执（`scripts/test-ordinary-user-package.ps1`）；该状态只证明工程操作合同，不得推导 publisher identity、线上发布、普通用户实机或 Teacher Accepted。
+- 2026-08-31 裁决：普通用户安装版与绿色便携版已获明确实施授权并复用同一 runtime bundle；本地安装/修复/卸载/便携 smoke、可选 publisher identity、GitHub stable 发布和代表性普通用户验收仍是不同证据层。2026-10-13 决策更新：Authenticode 不再是 stable 发布条件；无签名发布仍须保留 SHA-256、SBOM、GitHub build provenance 和代表性非开发者验收。更新后的应用可在包哈希验证后从签名 publisher pin 转入 GitHub HTTPS 信任；已经发布的旧版应用仍要求 Authenticode，首次迁移须手动安装无签名包。缺少代表性验收时不得宣称 stable 已发布。
 - 验证按变更面路由：C# 用 build+xUnit，gateway/renderer 用 focused Node 测试，subject spec/rules 用 Core；shared spec/schema、跨学科或 release 才用 Full。
 - Full 的通用 renderer/layout 合同由主产品包运行一次；其他 subject-pack 必须保留独立 snapshot 和学科特异 sentinel，不复制同一输入与视觉基准。
 
@@ -74,5 +76,5 @@ SourceExam
 2. `M1 dead-surface-removal`（verified）：退出主链的工具、专属 schema/eval、死 DTO、未使用 diagnostics 和空项目已删除。
 3. `M2 gate-tiering`（verified）：Focused/Core/Full 已分层、去重并解除 patch SDK 摩擦。
 4. `M3 real-paper-regression`（verified）：2024/2025 真实错题已绑定 authority、输入/产物 hash 和独立阶段结果。
-5. `M4 targeted-visual-grounding`：在真实标注和稳定 provider 前提下接入有限部件定位；兼任 WPF 产品化决策门（runtime bundle 只在本门通过后立项）。
+5. `M4 targeted-visual-grounding`：在真实标注和稳定 provider 前提下接入有限部件定位；保持 blocked。WPF runtime bundle 已由 2026-08-31 的独立用户授权立项，按 execution-backlog 中 WPF-RUNTIME-101 的边界执行。
 6. `M5 historical-rollout`：按同一主链推进 2015-2023 真实回归。

@@ -4,6 +4,10 @@
   "displayName": "Junior Math Answer Scaffold",
   "version": "v0.2",
   "status": "experimental",
+  "workflow": {
+    "liveAnswers": false,
+    "requiresExplicitCloudEgress": true
+  },
   "locale": "zh-CN",
   "domain": "junior-high-school-math",
   "kind": "subject-pack",
@@ -18,8 +22,6 @@
   "entry": {
     "rulesDir": "./rules",
     "profilesDir": "./profiles",
-    "overridesDir": "./overrides",
-    "migrationsDir": "./migrations",
     "snapshotCache": "../../.snapshot-cache/resolved-snapshot.math.json"
   },
   "evaluation": {
@@ -33,7 +35,6 @@
     "validator": "../../tools/latex-renderer/validate-answer-markdown.mjs",
     "evalRunner": "../../tools/latex-renderer/eval-answer-fixtures.mjs",
     "renderer": "../../tools/latex-renderer/render-md-latex.mjs",
-    "deliver": "../../tools/latex-renderer/deliver-answer.mjs",
-    "visualSmoke": "../../tools/latex-renderer/visual-regression-smoke.mjs"
+    "deliver": "../../tools/latex-renderer/deliver-answer.mjs"
   }
 }

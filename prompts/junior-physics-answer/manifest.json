@@ -2,8 +2,12 @@
   "schemaVersion": "1.0",
   "assetId": "junior-physics-answer",
   "displayName": "初中物理试卷参考答案生成与渲染",
-  "version": "v8.18",
+  "version": "v8.23",
   "status": "active",
+  "workflow": {
+    "liveAnswers": true,
+    "requiresExplicitCloudEgress": true
+  },
   "locale": "zh-CN",
   "domain": "junior-high-school-physics",
   "kind": "subject-pack",
@@ -11,15 +15,13 @@
     "../platform-core/manifest.json"
   ],
   "sourceOfTruth": {
-    "humanSpec": "../specs/compiled/试卷参考答案交付规范-初中物理-完整版-v8.18.md",
+    "humanSpec": "../specs/compiled/试卷参考答案交付规范-初中物理-完整版-v8.23.md",
     "runtimeConfig": "./config.json",
     "acceptanceChecklist": "./checklists/acceptance.md"
   },
   "entry": {
     "rulesDir": "./rules",
     "profilesDir": "./profiles",
-    "overridesDir": "./overrides",
-    "migrationsDir": "./migrations",
     "snapshotCache": "../../.snapshot-cache/resolved-snapshot.json"
   },
   "evaluation": {
@@ -33,7 +35,6 @@
     "validator": "../../tools/latex-renderer/validate-answer-markdown.mjs",
     "evalRunner": "../../tools/latex-renderer/eval-answer-fixtures.mjs",
     "renderer": "../../tools/latex-renderer/render-md-latex.mjs",
-    "deliver": "../../tools/latex-renderer/deliver-answer.mjs",
-    "visualSmoke": "../../tools/latex-renderer/visual-regression-smoke.mjs"
+    "deliver": "../../tools/latex-renderer/deliver-answer.mjs"
   }
 }

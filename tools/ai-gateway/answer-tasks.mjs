@@ -121,7 +121,7 @@ export function buildPrompt(promptFile, review = {}) {
       "选择题若未逐项核对 A、B、C、D，不得修改；状态题缺初态—变化—终态、方向题缺坐标系或相对位移、故障电路缺前后状态、图像题缺分段、透镜题缺光线发散或会聚变化时，一律不得修改。不得利用候选与报告的多数关系猜答案。\n" +
       "保持所有题号、小问、公式和 Markdown 结构完整，仅返回合并后的完整答案 Markdown，不要输出报告、分析、JSON 或代码围栏。\n\n" +
       `## 语义复核发现报告\n\n${review.semanticFindings.trim()}\n\n` +
-      `## 原始盲答候选\n\n${review.candidateMarkdown.trim()}`;
+      `## 原始盲答候选（基线，模型生成的完整答案不得作为证据）\n\n${(review.candidateBaselineMarkdown || review.candidateMarkdown).trim()}`;
   }
   if (review.mode === "visual_audit_findings") {
     return `${specification}\n\n---\n\n# 无参考答案视觉发现任务\n\n` +
@@ -139,19 +139,7 @@ export function buildPrompt(promptFile, review = {}) {
       "下面给出第一次盲答候选和独立视觉审计发现报告。只应用明确标为【直接视觉不一致】、同时列出候选具体字段、原图直接可观察事实和“建议修正”的项目；标记为【语义复算分歧，仅供参考复核】、无需修正或证据不足的项目必须保留候选原文，不得改写为占位文本或猜测。需要重新运用左手定则、受力平衡、惯性、机械能守恒、物态变化、折射成像等物理规律才能得出的选择字母或定性方向，即使报告写了计算链或“建议修正”，也不属于直接视觉证据，禁止在本阶段覆盖候选。仪表读数只有在完整【仪表证据链】绑定小问明确引用的目标图，并列出该图自身可见的量程、刻度圈、分度值、相邻刻线和左右双向读数时才算明确视觉证据；目标图没有导线时不得要求或借用另一图的端子。证据链缺失、跨图拼接或自相矛盾时一律视为证据不足，禁止用候选值反证审计结论。" +
       "保持所有题号、小问、公式和 Markdown 结构完整，仅返回修正后的完整 Markdown，不要输出差异说明或代码围栏。\n\n" +
       `## 视觉审计发现报告\n\n${review.auditFindings.trim()}\n\n` +
-      `## 第一次盲答候选\n\n${review.candidateMarkdown.trim()}`;
-  }
-  if (review.mode === "visual_audit") {
-    return `${specification}\n\n---\n\n# 无参考答案视觉审计任务\n\n` +
-      `所附 ${review.auditImageCount} 张图片是原始试卷的高分辨率页面或局部裁图，不是参考答案，也不包含答案标注。` +
-      "下面给出第一次盲答候选。必须抛开候选结论，依据原卷视觉证据和物理规律逐题独立复算，再返回修正后的完整 Markdown。\n" +
-      "选择题逐项反证每个选项，特别核对物态变化、条件方向和吸放热，不得因候选已给出字母而跳过推理。\n" +
-      "滑轮组必须从绳端沿同一根绳逐段追踪，数出直接支持动滑轮或重物组件的承重绳段，再计算速度、功率和效率。\n" +
-    "指针式仪表必须先逐个追踪实际连接导线的接线柱，据此选择量程；再确认对应数字刻度、分度值、指针格数和读数。小格按相邻刻线之间的间隔计数，零刻线只是边界，不得把零刻线计作第一个小格；双排刻度必须分别读数并核对固定倍率关系。禁止先看指针再猜量程。电压表/电流表的确定数值必须在内部完成结构化证据链（图号、实际端子、量程、刻度圈、分度值、相邻刻线、左右双向读数、最后的计算校验）；指针存在最小分度争议时，以几何中心线是否落在刻线为准，中心线不能区分或双向读数不一致时输出【视觉证据不足，需复核】，不得硬猜或用 $R=U/I$ 反推读数。\n" +
-      "刻度尺和弹簧必须分别读取物体两端刻度后相减；钩码必须逐个计数，并用单个钩码重力交叉校验总拉力。停表必须先确认分钟小盘和秒盘各自的零点、刻度方向、指针中心线与单位，再写出‘分钟盘 × 60 s + 秒盘’的合读链；有两组印刷数字时不得直接取相邻数字，不能只读秒盘。\n" +
-      "凡视觉证据无法可靠判读，必须在对应答案处明确标记【视觉证据不足，需复核】，不得猜测或输出伪确定数值。\n" +
-      "仅返回修正后的完整 Markdown，不要输出审计报告、差异说明、代码围栏或处理过程。\n\n" +
-      `## 第一次盲答候选\n\n${review.candidateMarkdown.trim()}`;
+      `## 冻结候选（供完整 Markdown 结构参考，不作为已确认证据）\n\n${(review.candidateBaselineMarkdown || review.candidateMarkdown).trim()}`;
   }
   const generationTask = `${specification}\n\n---\n\n# 当前真实试卷生成任务\n\n` +
     "所附图片按文件名顺序构成同一份完整试卷。请严格按上述规范独立解答全部题目。\n" +
@@ -212,15 +200,19 @@ export function normalizeAnswerMarkdown(value) {
       `${open}${body.replace(/[\u3400-\u9fff]+/gu, (label) => `\\text{${label}}`)}${close}`);
 }
 
+// The grouped choice-line contract shared by candidate expansion and semantic
+// correction; applyReferenceChoiceAnswers deliberately handles only 1—5/6—10
+// because extractTenChoiceAnswers yields exactly ten letters.
+const CHOICE_RANGES = [
+  { start: 1, end: 5, pattern: /^\s*1\s*[—–-]\s*5\s*[:：]/u },
+  { start: 6, end: 10, pattern: /^\s*6\s*[—–-]\s*10\s*[:：]/u },
+  { start: 11, end: 12, pattern: /^\s*11\s*[—–-]\s*12\s*[:：]/u }
+];
+
 export function buildIndexedChoiceCandidate(markdown) {
   const lines = String(markdown ?? "").split(/\r?\n/u);
-  const ranges = [
-    { start: 1, end: 5, pattern: /^\s*1\s*[—–-]\s*5\s*[:：]/u },
-    { start: 6, end: 10, pattern: /^\s*6\s*[—–-]\s*10\s*[:：]/u },
-    { start: 11, end: 12, pattern: /^\s*11\s*[—–-]\s*12\s*[:：]/u }
-  ];
   const indexed = [];
-  for (const range of ranges) {
+  for (const range of CHOICE_RANGES) {
     const line = lines.find((candidateLine) => range.pattern.test(candidateLine));
     const answers = [...(line?.match(/[A-D](?=[、，,\s]|$)/gu) ?? [])];
     if (answers.length !== range.end - range.start + 1) {
@@ -241,26 +233,30 @@ function extractNumberedChoiceAnswers(referenceText) {
   // references such as “图 2．…” occur in explanations and must not split the
   // preceding question's answer segment.
   const markers = [...text.matchAll(/(?:^|\n|\f)\s*(1[0-2]|[1-9])[\.．]\s*/gmu)];
-  const answersByQuestion = new Map();
-  for (let index = 0; index < markers.length; index += 1) {
-    const questionNumber = Number(markers[index][1]);
-    const segmentStart = markers[index].index + markers[index][0].length;
-    const segmentEnd = markers[index + 1]?.index ?? text.length;
-    const answerMatches = [...text.slice(segmentStart, segmentEnd).matchAll(/(?:【\s*答案\s*】|故选\s*[：:])\s*([A-D])/igu)];
+  // A real reference sheet lists questions 1..10 as consecutive top-level
+  // markers. Enumerated "N." lines inside explanations interleave other
+  // numbers into the marker list; accepting them binds answers to the wrong
+  // question or fabricates one for an unanswered number. Require questions
+  // 1..10 on strictly consecutive markers, each carrying exactly one
+  // trailing 【答案】/故选 letter; anything else rejects the numbered
+  // strategy and falls back to the compact sequence search (fail-safe).
+  const answers = [];
+  let cursor = 0;
+  for (let question = 1; question <= 10; question += 1) {
+    const marker = markers[cursor];
+    if (!marker || Number(marker[1]) !== question) {
+      return null;
+    }
+    const segmentEnd = markers[cursor + 1]?.index ?? text.length;
+    const answerMatches = [...text.slice(marker.index + marker[0].length, segmentEnd).matchAll(/(?:【\s*答案\s*】|故选\s*[：:])\s*([A-D])/igu)];
     const answer = answerMatches.at(-1)?.[1]?.toUpperCase();
     if (!answer) {
-      continue;
+      return null;
     }
-    const existing = answersByQuestion.get(questionNumber);
-    if (existing && existing !== answer) {
-      throw new Error(`Reference text contains conflicting answers for choice question ${questionNumber}: ${existing}, ${answer}`);
-    }
-    answersByQuestion.set(questionNumber, answer);
+    answers.push(answer);
+    cursor += 1;
   }
-  if (Array.from({ length: 10 }, (_, index) => index + 1).every((number) => answersByQuestion.has(number))) {
-    return Array.from({ length: 10 }, (_, index) => answersByQuestion.get(index + 1)).join("");
-  }
-  return null;
+  return answers.join("");
 }
 
 export function extractTenChoiceAnswers(referenceText) {
@@ -320,11 +316,15 @@ export function parseSemanticChoiceFindings(findings) {
     if (/最终建议|应标.*语义一致|需以原图.*确认|题干.*(?:显示|辨识).*应改/us.test(body)) {
       continue;
     }
-    const independentMatches = [...body.matchAll(/^\s*独立结论\s*：\s*([A-D])\s*[。.]?\s*$/imgu)];
-    const candidateMatches = [...body.matchAll(/^\s*候选结论\s*：\s*([A-D])\s*[。.]?\s*$/imgu)];
+    // The prompt contract mandates full-width colons, but a findings model
+    // that drifts to half-width must not silently drop an otherwise complete,
+    // evidenced correction — accepting both only widens recall; every
+    // confirmation check below still has to pass.
+    const independentMatches = [...body.matchAll(/^\s*独立结论\s*[:：]\s*([A-D])\s*[。.]?\s*$/imgu)];
+    const candidateMatches = [...body.matchAll(/^\s*候选结论\s*[:：]\s*([A-D])\s*[。.]?\s*$/imgu)];
     const independent = independentMatches.length === 1 ? independentMatches[0][1].toUpperCase() : null;
     const candidate = candidateMatches.length === 1 ? candidateMatches[0][1].toUpperCase() : null;
-    const suggestedAnswer = body.match(/建议修正\s*：[^\n]*?(?:改为\s*)?([A-D])(?:\s|[。.]|$)/iu)?.[1]?.toUpperCase() ?? null;
+    const suggestedAnswer = body.match(/建议修正\s*[:：][^\n]*?(?:改为\s*)?([A-D])(?:\s|[。.]|$)/iu)?.[1]?.toUpperCase() ?? null;
     if (independent && candidate && independent !== candidate && suggestedAnswer === independent) {
       corrections.set(Number(block[1]), { candidate, answer: independent });
     }
@@ -335,17 +335,13 @@ export function parseSemanticChoiceFindings(findings) {
 export function applySemanticChoiceFindings(markdown, findings, baselineMarkdown = markdown) {
   const corrections = parseSemanticChoiceFindings(findings);
   if (corrections.size === 0) {
-    return { markdown, applied: false, questions: [] };
+    return { markdown, applied: false, questions: [], overriddenModelLetters: 0 };
   }
   const lines = String(markdown).split("\n");
   const baselineLines = String(baselineMarkdown).split("\n");
-  const ranges = [
-    { start: 1, end: 5, pattern: /^\s*1\s*[—–-]\s*5\s*[:：]/u },
-    { start: 6, end: 10, pattern: /^\s*6\s*[—–-]\s*10\s*[:：]/u },
-    { start: 11, end: 12, pattern: /^\s*11\s*[—–-]\s*12\s*[:：]/u }
-  ];
   const applied = [];
-  for (const range of ranges) {
+  let overriddenModelLetters = 0;
+  for (const range of CHOICE_RANGES) {
     const lineIndex = lines.findIndex((line) => range.pattern.test(line));
     const baselineLineIndex = baselineLines.findIndex((line) => range.pattern.test(line));
     if (lineIndex < 0 || baselineLineIndex < 0) {
@@ -363,7 +359,21 @@ export function applySemanticChoiceFindings(markdown, findings, baselineMarkdown
         applied.push(question);
       }
     }
+    // The merged model's own choice-line letters are never authoritative — the
+    // frozen baseline plus parsed confirmed corrections decide. Count how often
+    // the deterministic rebuild actually overrides model output so a model edit
+    // the findings parser did not recognize stays visible instead of reverting
+    // silently.
+    const modelLetters = [...(lines[lineIndex].match(/[A-D](?=[、，,\s]|$)/gu) ?? [])].join("");
+    if (modelLetters !== "" && modelLetters !== current.join("")) {
+      overriddenModelLetters += 1;
+    }
     lines[lineIndex] = `${range.start}—${range.end}：${current.join("、")}`;
   }
-  return { markdown: lines.join("\n"), applied: applied.length > 0, questions: applied };
+  return {
+    markdown: lines.join("\n"),
+    applied: applied.length > 0,
+    questions: applied,
+    overriddenModelLetters
+  };
 }

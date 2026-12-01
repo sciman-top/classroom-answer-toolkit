@@ -26,17 +26,52 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version-file: ".node-version"
+          node-version: "24.14.0"
 
-      - name: Verify development workspace
+      - name: Bootstrap workspace and run Core gate with health eval
         shell: pwsh
         run: |
-          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-development.ps1 -NoInstall
+          # -SkipTests: the contract step below runs both xUnit filters; letting
+          # setup also run them executed the ordinary suite twice per push.
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-development.ps1 -NoInstall -SkipTests
 
       - name: Verify gateway, renderer, and workflow contracts
         shell: pwsh
         run: |
           npm --prefix tools/ai-gateway run test:answer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm --prefix tools/latex-renderer run test:render
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix tools/latex-renderer run test:output-path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix tools/latex-renderer run test:eval-runtime
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix tools/latex-renderer run test:visual
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix tools/rule-compiler run test:rules
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix tools/spec-assembler run test:assemble
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm --prefix eval/real-paper test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/ClassroomToolkit.Tests/ClassroomToolkit.Tests.csproj -c Debug --no-build --filter "Gate!=ToolchainIntegration"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/ClassroomToolkit.Tests/ClassroomToolkit.Tests.csproj -c Debug --no-build --filter "Gate=ToolchainIntegration"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Evidence collection must sit after the steps that produce it: a failure()
+      # step never fires retroactively for a later failure, so the upload used
+      # to be skipped for exactly the verification failures it exists to
+      # diagnose (eval writes .eval-work; test:visual is the environment-coupled
+      # browser/CJK-font case).
+      - name: Upload rendered pages when a gate fails
+        if: failure()
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: eval-work
+          path: .eval-work/**
+          # The work root is dot-prefixed and upload-artifact skips hidden files
+          # by default, which silently produced an empty artifact.
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

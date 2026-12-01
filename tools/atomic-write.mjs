@@ -15,7 +15,7 @@ function writeFileSyncDurable(targetPath, content) {
   }
 }
 
-function renameWithRetry(temporaryPath, targetPath) {
+export function renameWithRetry(temporaryPath, targetPath) {
   for (let attempt = 0; ; attempt += 1) {
     try {
       fs.renameSync(temporaryPath, targetPath);
@@ -33,6 +33,27 @@ function renameWithRetry(temporaryPath, targetPath) {
   }
 }
 
+// A rename is only durable once the directory entry itself is flushed. On
+// Windows fsync on a directory handle is not supported, so this is best effort:
+// a failure here must never turn a successful replace into an error.
+function flushDirectory(directory) {
+  let handle;
+  try {
+    handle = fs.openSync(directory, "r");
+    fs.fsyncSync(handle);
+  } catch {
+    // Unsupported on this platform or filesystem; the rename already happened.
+  } finally {
+    if (handle !== undefined) {
+      try {
+        fs.closeSync(handle);
+      } catch {
+        // Ignore: the descriptor is released when the process exits.
+      }
+    }
+  }
+}
+
 export function writeTextFileAtomic(filePath, content) {
   const resolvedPath = path.resolve(filePath);
   const directory = path.dirname(resolvedPath);
@@ -43,10 +64,25 @@ export function writeTextFileAtomic(filePath, content) {
     `.${path.basename(resolvedPath)}.${process.pid}.${crypto.randomUUID()}.tmp`
   );
 
+  let replaceError = null;
   try {
     writeFileSyncDurable(temporaryPath, content);
     renameWithRetry(temporaryPath, resolvedPath);
+    flushDirectory(directory);
+  } catch (error) {
+    // Surface the replace failure, not the cleanup failure: the same AV lock
+    // that broke the rename usually holds the temp file too, and a throw from
+    // finally would mask the actionable cause.
+    replaceError = error;
   } finally {
-    removePathRecursive(temporaryPath);
+    try {
+      removePathRecursive(temporaryPath);
+    } catch {
+      // The temp file carries a unique name and no consumer reads it; leaving
+      // it behind is inert.
+    }
+  }
+  if (replaceError !== null) {
+    throw replaceError;
   }
 }

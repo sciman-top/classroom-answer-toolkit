@@ -1,17 +1,19 @@
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
 import {
   assertLiveEgressAllowed,
   callTextProvider,
   loadGatewayConfig,
-  repoRoot
+  repoRoot,
+  recoveryProbeModelFamily
 } from "./validate-config.mjs";
 import {
   readPresetHealth,
   recordRecoveryProbeResult,
   recoveryProbeEligibility
 } from "./gateway-runtime.mjs";
+import { isDirectInvocation, parseArgvFlags, sleep } from "../shared.mjs";
+import { providerOrder } from "./profile-matrix.mjs";
 
 // The probe verifies Sol connectivity, not business-answer quality. Reasoning
 // effort stays low and the token budget must leave room for it: reasoning
@@ -19,7 +21,6 @@ import {
 // never complete and Sol could never auto-recover (2026-08-29 audit).
 const SOL_RECOVERY_PROFILE = Object.freeze({
   qualityProfile: "sol-recovery-probe",
-  model: "gpt-5.6-sol",
   reasoningEffort: "low"
 });
 
@@ -35,75 +36,46 @@ function usage() {
 }
 
 export function parseArgs(argv) {
-  const options = {
-    envFile: path.join(repoRoot, ".env"),
-    allowCloudEgress: false,
-    once: true,
-    timeoutMs: null,
-    json: false
-  };
+  const options = parseArgvFlags(argv, {
+    stringFlags: {
+      "config-env-file": "envFile",
+      "timeout-ms": "timeoutMs"
+    },
+    booleanFlags: {
+      "allow-cloud-egress": "allowCloudEgress",
+      watch: true,
+      once: true,
+      json: true
+    },
+    defaults: {
+      envFile: path.join(repoRoot, ".env"),
+      allowCloudEgress: false,
+      once: true,
+      timeoutMs: null,
+      json: false
+    },
+    help: true,
+    unknownFlag: "error"
+  });
 
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-    if (arg === "--config-env-file") {
-      options.envFile = path.resolve(repoRoot, requireValue(argv, ++index, arg));
-      continue;
-    }
-    if (arg.startsWith("--config-env-file=")) {
-      options.envFile = path.resolve(repoRoot, arg.slice("--config-env-file=".length));
-      continue;
-    }
-    if (arg === "--allow-cloud-egress") {
-      options.allowCloudEgress = true;
-      continue;
-    }
-    if (arg === "--watch") {
-      options.once = false;
-      continue;
-    }
-    if (arg === "--once") {
-      options.once = true;
-      continue;
-    }
-    if (arg === "--timeout-ms") {
-      options.timeoutMs = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-    if (arg.startsWith("--timeout-ms=")) {
-      options.timeoutMs = Number(arg.slice("--timeout-ms=".length));
-      continue;
-    }
-    if (arg === "--json") {
-      options.json = true;
-      continue;
-    }
-    if (arg === "--help" || arg === "-h") {
-      console.log(usage());
-      process.exit(0);
-    }
-    throw new Error(`Unknown argument: ${arg}\n\n${usage()}`);
+  if (options.help) {
+    console.log(usage());
+    process.exit(0);
   }
 
-  if (options.timeoutMs !== null && (!Number.isInteger(options.timeoutMs) || options.timeoutMs < 1000)) {
-    throw new Error("--timeout-ms must be an integer >= 1000.");
+  // Same convention as answer-request and validate-config: caller CWD
+  // (INIT_CWD under npm) for explicit relative values, repo root for default.
+  options.envFile = path.resolve(process.env.INIT_CWD || process.cwd(), options.envFile);
+  if (options.watch) {
+    options.once = false;
+  }
+  if (options.timeoutMs !== null) {
+    options.timeoutMs = Number(options.timeoutMs);
+    if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs < 1000 || options.timeoutMs > 2147483647) {
+      throw new Error("--timeout-ms must be an integer >= 1000.");
+    }
   }
   return options;
-}
-
-function requireValue(argv, index, flag) {
-  const value = argv[index];
-  if (typeof value !== "string" || value.startsWith("--")) {
-    throw new Error(`${flag} requires a value.`);
-  }
-  return value;
-}
-
-function providerOrder(role) {
-  if (role === "primary") {
-    return 0;
-  }
-  const match = String(role).match(/^fallback_(\d+)$/);
-  return match ? Number(match[1]) : 999;
 }
 
 function uniqueProbeConnections(providers) {
@@ -119,13 +91,17 @@ function uniqueProbeConnections(providers) {
 }
 
 export function solRecoveryProviders(config) {
+  const model = config.modelFamilies?.[recoveryProbeModelFamily];
+  if (!model) {
+    throw new Error("Sol recovery probe requires a configured sol model family.");
+  }
   return uniqueProbeConnections(config.providers
     .filter((provider) => provider.lane === "ai")
     .sort((left, right) => providerOrder(left.role) - providerOrder(right.role)))
     .map((provider) => ({
       ...provider,
-      textModel: SOL_RECOVERY_PROFILE.model,
-      visionModel: SOL_RECOVERY_PROFILE.model,
+      textModel: model,
+      visionModel: model,
       reasoningEffort: SOL_RECOVERY_PROFILE.reasoningEffort,
       qualityProfile: SOL_RECOVERY_PROFILE.qualityProfile
     }));
@@ -187,7 +163,27 @@ export async function runSolRecoveryProbeOnce(config, options = {}) {
   }
 
   const ok = attempts.some((attempt) => attempt.ok);
-  const after = recordRecoveryProbeResult(config, "sol", ok, now);
+  // A long-running watcher must survive transient health-lock contention: the
+  // probe already ran, the next round re-records state, and answer-transport
+  // applies the same tolerance to its own health writes.
+  let after;
+  try {
+    after = recordRecoveryProbeResult(config, "sol", ok, now);
+  } catch (error) {
+    console.error(
+      `[gateway] Preset health update failed; retrying next round: ${error instanceof Error ? error.message : String(error)}`);
+    const current = readPresetHealth(config);
+    const recovery = current.presets?.sol?.recovery;
+    return {
+      ran: true,
+      reason: ok ? "sol-probe-succeeded" : "sol-probe-failed",
+      nextProbeAt: recovery?.nextProbeAt ?? null,
+      activePreset: current.activePreset,
+      recoveryReady: recovery?.recoveryReady === true,
+      consecutiveProbeSuccesses: recovery?.consecutiveProbeSuccesses ?? 0,
+      attempts
+    };
+  }
   return {
     ran: true,
     reason: ok ? "sol-probe-succeeded" : "sol-probe-failed",
@@ -197,10 +193,6 @@ export async function runSolRecoveryProbeOnce(config, options = {}) {
     consecutiveProbeSuccesses: after.presets.sol.recovery.consecutiveProbeSuccesses,
     attempts
   };
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function nextWatchDelayMs(config, result) {
@@ -238,7 +230,7 @@ export async function main() {
   } while (true);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isDirectInvocation(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.stack : String(error));
     process.exitCode = 1;

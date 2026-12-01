@@ -5,15 +5,17 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
-import { analyzeAnalogMeterCanvas } from "./analog-meter-reading.mjs";
-import { analyzeLinearScaleCanvas } from "./linear-scale-reading.mjs";
-import { analyzeOpticalRayCanvas } from "./optical-ray-geometry.mjs";
-import { resolveLocalBrowserPath } from "./browser-candidates.mjs";
-import { loadFocusRegionSpec, resolveFocusRegionPixels } from "./focus-region-spec.mjs";
-import { createRendererServer } from "./pdf-render-host.mjs";
-import { getPageDimensionsInBrowser, loadPdfDocumentInBrowser, renderPdfPageInBrowser } from "./render-pdf-page.mjs";
-import { parsePageSelection } from "./review-page-selection.mjs";
-import { writeReviewHtml } from "./review-html.mjs";
+import { writeTextFileAtomic } from "../atomic-write.mjs";
+import { fail, parseArgvFlags, sha256File } from "../shared.mjs";
+import { analyzeAnalogMeterCanvas } from "./lib/analog-meter-reading.mjs";
+import { analyzeLinearScaleCanvas } from "./lib/linear-scale-reading.mjs";
+import { analyzeOpticalRayCanvas } from "./lib/optical-ray-geometry.mjs";
+import { resolveLocalBrowserPath } from "./lib/browser-candidates.mjs";
+import { loadFocusRegionSpec, resolveFocusRegionPixels } from "./lib/focus-region-spec.mjs";
+import { createRendererServer } from "./lib/pdf-render-host.mjs";
+import { getPageDimensionsInBrowser, loadPdfDocumentInBrowser, renderPdfPageInBrowser } from "./lib/render-pdf-page.mjs";
+import { parsePageSelection } from "./lib/review-page-selection.mjs";
+import { writeReviewHtml } from "./lib/review-html.mjs";
 
 const require = createRequire(import.meta.url);
 const toolDir = path.dirname(fileURLToPath(import.meta.url));
@@ -27,142 +29,53 @@ Examples:
   npm run review-source-pdf -- "../../<试卷.pdf>" --pages 1,last --scale 2
 `;
 
-function requireValue(argv, index, flag) {
-  const value = argv[index];
-  if (!value || value.startsWith("--")) {
-    throw new Error(`${flag} requires a value.`);
-  }
-  return value;
-}
-
-// Kept as a hand-written parser: --ocr takes an optional value and --help
-// short-circuits with the positional list, which the shared flag parser does
-// not model.
 function parseArgs(argv) {
-  const positional = [];
-  const options = {
-    out: null,
-    pages: "all",
-    scale: 1.8,
-    verticalTiles: 1,
-    horizontalTiles: 1,
-    questionRegions: false,
-    tileOverlap: 0.15,
-    focusRegionsFile: null,
-    ocr: null
+  const { options, positional } = parseArgvFlags(argv, {
+    stringFlags: {
+      "out": "out",
+      "pages": "pages",
+      "focus-regions-file": "focusRegionsFile",
+      // Numeric flags arrive as strings and are normalized by the Number()
+      // mapping below; without these entries unknownFlag:"error" rejects the
+      // documented --scale/--vertical-tiles/--horizontal-tiles/--tile-overlap
+      // forms (2026-10-10 eval regression).
+      "scale": true,
+      "vertical-tiles": true,
+      "horizontal-tiles": true,
+      "tile-overlap": true
+    },
+    optionalValueFlags: {
+      "ocr": { target: "ocr", fallback: "chi_sim" }
+    },
+    booleanFlags: {
+      "question-regions": "questionRegions"
+    },
+    defaults: {
+      out: null,
+      pages: "all",
+      scale: 1.8,
+      verticalTiles: 1,
+      horizontalTiles: 1,
+      questionRegions: false,
+      tileOverlap: 0.15,
+      focusRegionsFile: null,
+      ocr: null
+    },
+    help: true,
+    unknownFlag: "error",
+    positional: true
+  });
+  return {
+    help: options.help === true,
+    positional,
+    options: {
+      ...options,
+      scale: Number(options.scale),
+      verticalTiles: Number(options.verticalTiles),
+      horizontalTiles: Number(options.horizontalTiles),
+      tileOverlap: Number(options.tileOverlap)
+    }
   };
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index];
-
-    if (arg === "--help" || arg === "-h") {
-      return { help: true, positional, options };
-    }
-
-    if (arg === "--out") {
-      options.out = requireValue(argv, ++index, arg);
-      continue;
-    }
-
-    if (arg.startsWith("--out=")) {
-      options.out = arg.slice("--out=".length);
-      continue;
-    }
-
-    if (arg === "--pages") {
-      options.pages = requireValue(argv, ++index, arg);
-      continue;
-    }
-
-    if (arg.startsWith("--pages=")) {
-      options.pages = arg.slice("--pages=".length);
-      continue;
-    }
-
-    if (arg === "--scale") {
-      options.scale = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-
-    if (arg.startsWith("--scale=")) {
-      options.scale = Number(arg.slice("--scale=".length));
-      continue;
-    }
-
-    if (arg === "--vertical-tiles") {
-      options.verticalTiles = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-
-    if (arg.startsWith("--vertical-tiles=")) {
-      options.verticalTiles = Number(arg.slice("--vertical-tiles=".length));
-      continue;
-    }
-
-    if (arg === "--horizontal-tiles") {
-      options.horizontalTiles = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-
-    if (arg.startsWith("--horizontal-tiles=")) {
-      options.horizontalTiles = Number(arg.slice("--horizontal-tiles=".length));
-      continue;
-    }
-
-    if (arg === "--question-regions") {
-      options.questionRegions = true;
-      continue;
-    }
-
-    if (arg === "--tile-overlap") {
-      options.tileOverlap = Number(requireValue(argv, ++index, arg));
-      continue;
-    }
-
-    if (arg.startsWith("--tile-overlap=")) {
-      options.tileOverlap = Number(arg.slice("--tile-overlap=".length));
-      continue;
-    }
-
-    if (arg === "--focus-regions-file") {
-      options.focusRegionsFile = requireValue(argv, ++index, arg);
-      continue;
-    }
-
-    if (arg.startsWith("--focus-regions-file=")) {
-      options.focusRegionsFile = arg.slice("--focus-regions-file=".length);
-      continue;
-    }
-
-    if (arg === "--ocr") {
-      const next = argv[index + 1];
-      if (next && !next.startsWith("--")) {
-        options.ocr = next;
-        index += 1;
-      } else {
-        options.ocr = "chi_sim";
-      }
-      continue;
-    }
-
-    if (arg.startsWith("--ocr=")) {
-      options.ocr = arg.slice("--ocr=".length) || "chi_sim";
-      continue;
-    }
-
-    if (arg.startsWith("-")) {
-      throw new Error(`Unknown argument: ${arg}`);
-    }
-
-    positional.push(arg);
-  }
-
-  return { help: false, positional, options };
-}
-
-function fail(message, code = 2) {
-  console.error(message);
-  process.exit(code);
 }
 
 function makeDefaultOutputDir(inputPath) {
@@ -255,7 +168,8 @@ async function main() {
   const pdfWorkerPath = require.resolve("pdfjs-dist/build/pdf.worker.mjs");
 
   const manifest = {
-    inputPath,
+    kind: "pdf-source-review",
+    schemaVersion: "1.0",
     outputDir,
     generatedAt: new Date().toISOString(),
     renderer: "pdfjs-dist + local Chrome/Edge via Playwright",
@@ -273,9 +187,9 @@ async function main() {
     selectedPages: [],
     pageCount: 0,
     pages: [],
-    ocrProvider: options.ocr ? "tesseract.js" : null,
+    ocrProvider: null,
     ocrProviderVersion: options.ocr ? tesseractPackageJson.version : null,
-    ocrLanguage: options.ocr,
+    ocrLanguage: null,
     ocrStatus: options.ocr ? "requested" : "not-requested"
   };
 
@@ -308,6 +222,13 @@ async function main() {
     });
 
     const pdfData = fs.readFileSync(inputPath).toString("base64");
+    // A successful legacy run records the exact source bytes regardless of
+    // which PDF.js fingerprint version the installed browser package emits.
+    // The validator uses this independently verifiable digest rather than
+    // treating the parser's implementation fingerprint as evidence.
+    manifest.inputPath = inputPath;
+    manifest.inputSha256 = sha256File(inputPath);
+    manifest.inputBytes = fs.statSync(inputPath).size;
     const loaded = await page.evaluate(loadPdfDocumentInBrowser, { data: pdfData });
 
     manifest.pageCount = loaded.pageCount;
@@ -418,12 +339,13 @@ async function main() {
   } finally {
     // Close the browser first: Chromium pages hold idle keep-alive sockets, so
     // closing the HTTP server first would stall its callback until the browser's
-    // own idle timeout elapses.
+    // own idle timeout elapses. browser.close() disconnects (not kills) when
+    // this client reached a shared host browser via connect(), and without it
+    // this process would hang on the open WebSocket.
     if (browser) {
       await browser.close().catch(() => {});
     }
     try {
-      rendererServer?.closeIdleConnections?.();
       if (rendererServer) {
         await rendererServer.close();
       }
@@ -435,8 +357,12 @@ async function main() {
   if (options.ocr) {
     try {
       await runOcr({ manifest, language: options.ocr });
+      manifest.ocrProvider = "tesseract.js";
+      manifest.ocrLanguage = options.ocr;
       manifest.ocrStatus = "ok";
     } catch (error) {
+      manifest.ocrProvider = "tesseract.js";
+      manifest.ocrLanguage = options.ocr;
       manifest.ocrStatus = "failed";
       manifest.ocrError = error instanceof Error ? error.message : String(error);
       console.error(`OCR failed: ${manifest.ocrError}`);
@@ -447,17 +373,27 @@ async function main() {
   manifest.reviewHtmlPath = reviewHtmlPath;
 
   const manifestPath = path.join(outputDir, "manifest.json");
-  fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  writeTextFileAtomic(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  console.log(`Rendered ${manifest.pages.length} image(s) from ${manifest.selectedPages.length}/${manifest.pageCount} selected page(s).`);
-  console.log(`Review HTML: ${reviewHtmlPath}`);
-  console.log(`Manifest: ${manifestPath}`);
-  if (manifest.ocrStatus === "ok") {
-    console.log(`OCR: ${options.ocr}`);
-  } else if (manifest.ocrStatus === "failed") {
-    console.log("OCR: failed; page images were still generated.");
+  const summaryLines = [
+    `Rendered ${manifest.pages.length} image(s) from ${manifest.selectedPages.length}/${manifest.pageCount} selected page(s).`,
+    `Review HTML: ${reviewHtmlPath}`,
+    `Manifest: ${manifestPath}`,
+    manifest.ocrStatus === "ok"
+      ? `OCR: ${options.ocr}`
+      : manifest.ocrStatus === "failed"
+        ? "OCR: failed; page images were still generated."
+        : "OCR: not requested."
+  ];
+
+  // Same reason as render-md-latex: under a shared host browser this client's
+  // transport can keep the event loop alive after close(), so exit explicitly.
+  // The write callback flushes piped stdout (asynchronous under a pipe)
+  // before exit so the summary lines cannot be truncated.
+  if (sharedBrowserWsEndpoint) {
+    process.stdout.write(`${summaryLines.join("\n")}\n`, () => process.exit(0));
   } else {
-    console.log("OCR: not requested.");
+    console.log(summaryLines.join("\n"));
   }
 }
 

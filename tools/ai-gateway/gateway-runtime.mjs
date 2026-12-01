@@ -4,12 +4,19 @@ import os from "node:os";
 import path from "node:path";
 
 import { writeTextFileAtomic } from "../atomic-write.mjs";
+import { sleep } from "../shared.mjs";
 import { EXECUTION_SLOT_COUNT, MODEL_FAMILY_PREFERENCE } from "./profile-matrix.mjs";
 
 const HEALTH_FILE_NAME = "preset-health.json";
 const HEALTH_LOCK_FILE_NAME = "preset-health.lock.json";
 const SLOT_DIRECTORY_NAME = "execution-slots";
 const LEASE_GRACE_MS = 10_000;
+// A finite but absurd expiresAt (corrupt write, forward-skewed clock) must not
+// freeze the resource until that wall-clock time. Legitimate leases never
+// outlive their file by more than the attempt timeout plus grace (minutes
+// scale; health locks 10s), so expiresAt is trusted only up to the file's own
+// age plus this tenure cap.
+const LEASE_MAX_TENURE_MS = 2 * 60 * 60_000;
 // Waiting callers poll the lease directory; the exponential cap keeps the
 // worst-case slot pickup latency bounded without 40 metadata operations per
 // second per waiter over a default 600s timeout.
@@ -146,38 +153,16 @@ function writePresetHealth(config, value) {
 function tryAcquirePresetHealthLock(config) {
   const filePath = healthLockPath(config);
   const token = crypto.randomUUID();
-  const now = Date.now();
-  try {
-    const descriptor = fs.openSync(filePath, "wx");
-    try {
-      fs.writeFileSync(descriptor, JSON.stringify({
-        token,
-        pid: process.pid,
-        expiresAt: now + HEALTH_LOCK_LEASE_MS
-      }), "utf8");
-    } finally {
-      fs.closeSync(descriptor);
-    }
-  } catch (error) {
-    if (!error || typeof error !== "object" || error.code !== "EEXIST") {
-      throw error;
-    }
-    removeExpiredLease(filePath, now);
+  if (!acquireLeaseFile(filePath, healthClaimDirectoryPath(config), {
+    token,
+    pid: process.pid,
+    expiresAt: Date.now() + HEALTH_LOCK_LEASE_MS
+  })) {
     return null;
   }
-
   return {
     release() {
-      const lease = readLease(filePath);
-      if (lease?.token === token) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (error) {
-          if (!error || typeof error !== "object" || error.code !== "ENOENT") {
-            throw error;
-          }
-        }
-      }
+      releaseLeaseIfOwner(filePath, token, healthClaimDirectoryPath(config));
     }
   };
 }
@@ -304,7 +289,14 @@ export function recordRecoveryProbeResult(config, preset, ok, now = Date.now(), 
         recoveryReady: ok && consecutiveProbeSuccesses >= settings.successThreshold,
         lastProbeAt: now,
         lastProbeSucceededAt: ok ? now : recovery.lastProbeSucceededAt,
-        nextProbeAt: now + (ok ? settings.intervalMs : settings.failureIntervalMs) + jitter
+        // Interval and jitter are validated independently, so a jitter larger
+        // than the interval could push this into the past and collapse the
+        // watch loop to its 1s floor. Jitter may delay the next probe but
+        // never pull it before one full un-jittered interval step.
+        nextProbeAt: Math.max(
+          now + (ok ? settings.intervalMs : settings.failureIntervalMs),
+          now + (ok ? settings.intervalMs : settings.failureIntervalMs) + jitter
+        )
       }
     };
   });
@@ -339,86 +331,6 @@ function slotDirectory(config) {
   ));
 }
 
-// Cross-process mutex for lease reclamation, built on atomic directory
-// creation: for a given slot, exactly one waiter at a time may run
-// check-expiry → unlink → re-create. A claimant that dies leaves the directory
-// behind; later waiters reap it once it is older than SLOT_CLAIM_STALE_MS
-// (a live claimant holds it for milliseconds).
-const SLOT_CLAIM_DIRECTORY_SUFFIX = ".claim";
-const SLOT_CLAIM_STALE_MS = 5_000;
-
-function slotClaimDirectoryPath(config, slot) {
-  return path.join(slotDirectory(config), `slot-${slot}${SLOT_CLAIM_DIRECTORY_SUFFIX}`);
-}
-
-function tryEnterSlotReclaimSection(config, slot, now) {
-  const claimDirectory = slotClaimDirectoryPath(config, slot);
-  try {
-    fs.mkdirSync(claimDirectory);
-    return true;
-  } catch (error) {
-    if (!error || typeof error !== "object" || error.code !== "EEXIST") {
-      throw error;
-    }
-  }
-  try {
-    const stats = fs.statSync(claimDirectory);
-    if (now - stats.mtimeMs < SLOT_CLAIM_STALE_MS) {
-      return false;
-    }
-    fs.rmSync(claimDirectory, { recursive: true, force: true });
-  } catch {
-    // Vanished or reaped concurrently; the caller's loop retries.
-  }
-  return false;
-}
-
-function exitSlotReclaimSection(config, slot) {
-  try {
-    fs.rmdirSync(slotClaimDirectoryPath(config, slot));
-  } catch (error) {
-    if (!error || typeof error !== "object" || error.code !== "ENOENT") {
-      throw error;
-    }
-  }
-}
-
-// Caller must hold the slot's reclaim section, which makes the
-// read-expiry → unlink pair atomic with respect to every other reclaimer: a
-// fresh lease is never unlinked (its holder is alive), and two waiters can
-// never both dispose of the same stale lease and each create their own — the
-// pre-fix race that silently broke the slot's concurrency limit.
-function reclaimExpiredLeaseInSection(filePath, now) {
-  const lease = readLease(filePath);
-  if (lease === null) {
-    return;
-  }
-  if (Number.isFinite(lease.expiresAt)) {
-    if (lease.expiresAt > now) {
-      return;
-    }
-  } else {
-    try {
-      // A crash between create and write leaves an empty/malformed file; a
-      // live creator may still be filling it, so honor the grace window.
-      if (now - fs.statSync(filePath).mtimeMs < LEASE_GRACE_MS) {
-        return;
-      }
-    } catch {
-      return;
-    }
-  }
-  try {
-    fs.unlinkSync(filePath);
-  } catch {
-    // Gone already; the create attempt below decides ownership.
-  }
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function leasePath(config, slot) {
   return path.join(slotDirectory(config), `slot-${slot}.lease.json`);
 }
@@ -431,102 +343,204 @@ function readLease(filePath) {
   }
 }
 
-function removeExpiredLease(filePath, now) {
-  const lease = readLease(filePath);
-  if (lease && Number.isFinite(lease.expiresAt)) {
-    if (lease.expiresAt > now) {
-      return false;
-    }
-    // Re-read immediately before unlinking: a concurrent waiter may have
-    // already replaced the stale lease with its own fresh one, and deleting
-    // that would silently break the slot's concurrency limit.
-    const recheck = readLease(filePath);
-    if (recheck && !(recheck.token === lease.token && recheck.expiresAt === lease.expiresAt)) {
-      return false;
-    }
-  } else {
-    // Malformed or unreadable (e.g. a crash left a partial file): reclaim only
-    // after a full grace period so an in-flight renewal is never unlinked.
-    try {
-      const stats = fs.statSync(filePath);
-      if (Date.now() - stats.mtimeMs < LEASE_GRACE_MS) {
-        return false;
-      }
-    } catch {
-      return false;
+// A crash between lease create and write leaves an empty/malformed file; a
+// live creator may still be filling it, so the grace window is measured from
+// the file's mtime rather than a payload field.
+function leaseExpired(lease, filePath, now) {
+  let mtimeMs;
+  try {
+    mtimeMs = fs.statSync(filePath).mtimeMs;
+  } catch {
+    // The file vanished between the read and this stat; judge nothing and let
+    // the next acquisition round re-read reality.
+    return false;
+  }
+  if (Number.isFinite(lease.expiresAt)) {
+    return Math.min(lease.expiresAt, mtimeMs + LEASE_MAX_TENURE_MS) <= now;
+  }
+  return now - mtimeMs >= LEASE_GRACE_MS;
+}
+
+// Cross-process mutex for lease reclamation, built on atomic directory
+// creation: for a given lock file, exactly one acquirer at a time may run
+// check-expiry → unlink → re-create. A claimant that dies leaves the directory
+// behind; later acquirers reap it once it is older than RECLAIM_CLAIM_STALE_MS
+// (a live claimant holds it for milliseconds). Shared by execution-slot
+// leases and the preset-health lock. A rename-based swap-out was tried here
+// and rejected by the multi-process test: rename does not verify that the
+// file it moves is still the expired lease the mover read, and between that
+// read and the rename another reclaimer can legitimately create a fresh
+// lease — which the stale snapshot then destroys.
+const RECLAIM_CLAIM_DIRECTORY_SUFFIX = ".claim";
+const RECLAIM_CLAIM_STALE_MS = 5_000;
+
+function tryEnterReclaimSection(claimDirectory, now) {
+  try {
+    fs.mkdirSync(claimDirectory);
+    return true;
+  } catch (error) {
+    if (!error || typeof error !== "object" || error.code !== "EEXIST") {
+      throw error;
     }
   }
+  try {
+    const stats = fs.statSync(claimDirectory);
+    if (now - stats.mtimeMs < RECLAIM_CLAIM_STALE_MS) {
+      return false;
+    }
+    fs.rmSync(claimDirectory, { recursive: true, force: true });
+  } catch {
+    // Vanished or reaped concurrently; the caller's loop retries.
+  }
+  return false;
+}
+
+function exitReclaimSection(claimDirectory) {
+  try {
+    fs.rmdirSync(claimDirectory);
+  } catch (error) {
+    // A leftover claim directory self-heals via the stale-reclaim window, so a
+    // Windows short-lived file lock must not fail the acquire that just
+    // finished (the same finally-contract as releaseLeaseFile).
+    if (!isTransientFileLockError(error)) {
+      throw error;
+    }
+  }
+}
+
+function slotClaimDirectoryPath(config, slot) {
+  return path.join(slotDirectory(config), `slot-${slot}${RECLAIM_CLAIM_DIRECTORY_SUFFIX}`);
+}
+
+function healthClaimDirectoryPath(config) {
+  return path.join(
+    ensureRuntimeDirectory(resolveGatewayRuntimeDirectory(config)),
+    `${HEALTH_LOCK_FILE_NAME}${RECLAIM_CLAIM_DIRECTORY_SUFFIX}`
+  );
+}
+
+// Single-file lease acquisition shared by the execution-slot leases and the
+// preset-health lock. Creation is O_EXCL; a live lease is never stolen. The
+// claim directory serializes every read-expiry → unlink → re-create sequence
+// per lock file, so a plain unlink (verified against just one read) cannot
+// destroy a lease a concurrent acquirer created after that read.
+function acquireLeaseFile(filePath, claimDirectory, payload) {
+  if (!tryEnterReclaimSection(claimDirectory, Date.now())) {
+    return null;
+  }
+  try {
+    const existing = readLease(filePath);
+    if (existing !== null && !leaseExpired(existing, filePath, Date.now())) {
+      return null;
+    }
+    if (existing !== null) {
+      try {
+        fs.unlinkSync(filePath);
+      } catch {
+        // Gone already; the create attempt below decides ownership.
+      }
+    }
+    try {
+      const descriptor = fs.openSync(filePath, "wx");
+      try {
+        fs.writeFileSync(descriptor, JSON.stringify(payload), "utf8");
+      } finally {
+        fs.closeSync(descriptor);
+      }
+    } catch (error) {
+      // EEXIST is a concurrent acquirer winning the create; EBUSY is a
+      // Windows short-lived lock on a just-recreated lease file. Both fail
+      // this attempt instead of the whole request.
+      if (error && typeof error === "object" && (error.code === "EEXIST" || error.code === "EBUSY")) {
+        return null;
+      }
+      throw error;
+    }
+    return true;
+  } finally {
+    exitReclaimSection(claimDirectory);
+  }
+}
+
+// Windows AV/indexer/preview handlers hold freshly written files for short
+// moments (EPERM/EACCES/EBUSY). Lease releases run in finally blocks after the
+// provider call has already been paid for — a throw there replaces a
+// successful result — so delete failures must degrade quietly.
+export function isTransientFileLockError(error) {
+  return Boolean(error) && typeof error === "object"
+    && (error.code === "ENOENT" || error.code === "EPERM" || error.code === "EACCES" || error.code === "EBUSY");
+}
+
+export function releaseLeaseFile(filePath) {
   try {
     fs.unlinkSync(filePath);
   } catch (error) {
-    if (!error || typeof error !== "object" || error.code !== "ENOENT") {
-      return false;
+    if (!isTransientFileLockError(error)) {
+      throw error;
+    }
+    // A reader holding the file defeats unlink, but simply leaving the lease
+    // behind would freeze the resource until its expiry passes: the lease
+    // still looks live to every acquirer. Swap it out with one atomic rename
+    // instead — acquirers then see no lease and create their own, and the
+    // fixed stale name is overwritten by the next swap-out that needs it.
+    try {
+      fs.renameSync(filePath, `${filePath}.stale`);
+    } catch {
+      // Leave the lease to expire naturally.
     }
   }
-  return true;
-}
-
-function writeLeaseFile(filePath, token, slot, timeoutMs) {
-  const descriptor = fs.openSync(filePath, "wx");
-  try {
-    fs.writeFileSync(descriptor, JSON.stringify({
-      token,
-      pid: process.pid,
-      slot,
-      expiresAt: Date.now() + timeoutMs + LEASE_GRACE_MS
-    }), "utf8");
-  } finally {
-    fs.closeSync(descriptor);
-  }
-}
-
-function leaseHandle(filePath, token, slot) {
-  return {
-    slot,
-    release() {
-      const lease = readLease(filePath);
-      if (lease?.token === token) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (error) {
-          if (!error || typeof error !== "object" || error.code !== "ENOENT") {
-            throw error;
-          }
-        }
-      }
-    }
-  };
 }
 
 function tryAcquireLease(config, slot, timeoutMs) {
   const filePath = leasePath(config, slot);
   const token = crypto.randomUUID();
-  try {
-    writeLeaseFile(filePath, token, slot, timeoutMs);
-  } catch (error) {
-    if (!error || typeof error !== "object" || error.code !== "EEXIST") {
-      throw error;
-    }
-    if (!tryEnterSlotReclaimSection(config, slot, Date.now())) {
-      return null;
-    }
-    try {
-      reclaimExpiredLeaseInSection(filePath, Date.now());
-      try {
-        writeLeaseFile(filePath, token, slot, timeoutMs);
-      } catch (createError) {
-        if (!createError || typeof createError !== "object" || createError.code !== "EEXIST") {
-          throw createError;
-        }
-        // A fast-path acquirer created its lease after our unlink; keep waiting.
-        return null;
-      }
-      return leaseHandle(filePath, token, slot);
-    } finally {
-      exitSlotReclaimSection(config, slot);
-    }
+  if (!acquireLeaseFile(filePath, slotClaimDirectoryPath(config, slot), {
+    token,
+    pid: process.pid,
+    slot,
+    expiresAt: Date.now() + timeoutMs + LEASE_GRACE_MS
+  })) {
+    return null;
   }
-  return leaseHandle(filePath, token, slot);
+  return leaseHandle(filePath, token, slot, slotClaimDirectoryPath(config, slot));
+}
+
+function leaseHandle(filePath, token, slot, claimDirectory) {
+  return {
+    slot,
+    release() {
+      releaseLeaseIfOwner(filePath, token, claimDirectory);
+    }
+  };
+}
+
+// Release-time TOCTOU closure: the token check and the destroy must be
+// linearized against the reclaimers' check-expiry → unlink → re-create
+// section, otherwise a holder frozen past expiry can read its own token and
+// then unlink a lease a successor legitimately created in between. A busy
+// claim section is held for milliseconds; a short bounded wait keeps the
+// ordinary release lock-step with acquirers, and giving up on it only defers
+// the release to natural expiry (the same degradation as a defeated unlink).
+const RELEASE_CLAIM_WAIT_MS = 250;
+const RELEASE_CLAIM_WAIT_SIGNAL = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
+
+function releaseLeaseIfOwner(filePath, token, claimDirectory) {
+  const deadline = Date.now() + RELEASE_CLAIM_WAIT_MS;
+  while (!tryEnterReclaimSection(claimDirectory, Date.now())) {
+    if (Date.now() >= deadline) {
+      return;
+    }
+    Atomics.wait(RELEASE_CLAIM_WAIT_SIGNAL, 0, 0, 5);
+  }
+  try {
+    const lease = readLease(filePath);
+    if (lease?.token !== token) {
+      return;
+    }
+    releaseLeaseFile(filePath);
+  } finally {
+    exitReclaimSection(claimDirectory);
+  }
 }
 
 // Limits every local CLI process that shares the runtime directory.  Slots are

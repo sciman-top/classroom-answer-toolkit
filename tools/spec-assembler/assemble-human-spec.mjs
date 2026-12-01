@@ -1,19 +1,29 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { writeTextFileAtomic } from "../atomic-write.mjs";
-import { parseArgvFlags } from "../shared.mjs";
+import { isDirectInvocation, parseArgvFlags, readJsonFile, repositoryRoot as repoRoot } from "../shared.mjs";
 
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
 const assembliesRoot = path.join(repoRoot, "prompts", "specs", "assemblies");
+const specsRoot = path.dirname(assembliesRoot);
+
+function assertInside(root, candidate, label) {
+  const rootPath = path.resolve(root);
+  const candidatePath = path.resolve(candidate);
+  const relative = path.relative(rootPath, candidatePath);
+  if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
+    throw new Error(`${label} must remain inside ${rootPath}: ${candidatePath}`);
+  }
+  return candidatePath;
+}
 
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
     stringFlags: { assembly: true },
     booleanFlags: { check: true },
-    defaults: { assembly: null, check: false }
+    defaults: { assembly: null, check: false },
+    // A typo'd --check must not silently flip check mode into overwrite mode.
+    unknownFlag: "error"
   });
 }
 
@@ -21,10 +31,6 @@ function normalizeNewlines(text) {
   // Strip a UTF-8 BOM too: it would otherwise glue onto the first heading and
   // fail the title match with a misleading error.
   return String(text).replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-}
-
-function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
 }
 
 function listAssemblyFiles() {
@@ -40,17 +46,17 @@ function listAssemblyFiles() {
 }
 
 function resolveAssemblyFile(assemblyRef) {
-  if (!assemblyRef) {
+  if (!assemblyRef || /[\\/]/u.test(assemblyRef) || path.isAbsolute(assemblyRef)) {
     return null;
   }
 
-  const directPath = path.join(assembliesRoot, `${assemblyRef}.json`);
+  const directPath = assertInside(assembliesRoot, path.join(assembliesRoot, `${assemblyRef}.json`), "assembly");
   if (fs.existsSync(directPath)) {
     return directPath;
   }
 
   return listAssemblyFiles().find((filePath) => {
-    const assembly = readJson(filePath);
+    const assembly = readJsonFile(filePath);
     return assembly.assemblyId === assemblyRef;
   }) ?? null;
 }
@@ -74,6 +80,22 @@ function extractTitleAndBody(markdown) {
 function parseVersionFromFileName(filePath) {
   const match = path.basename(filePath).match(/-v(\d+\.\d+)\.md$/u);
   return match ? `v${match[1]}` : null;
+}
+
+export function assertEntrySourceVersion(assembly, entryMarkdown, entrySourcePath) {
+  const { title } = extractTitleAndBody(entryMarkdown);
+  const expectedTitle = `试卷参考答案交付规范-${assembly.subjectLabel}-调用版源 ${assembly.outputVersion}`;
+  if (title !== expectedTitle) {
+    throw new Error(
+      `Entry source title version must match assembly outputVersion: expected "${expectedTitle}", actual "${title}".`
+    );
+  }
+  const fileNameVersion = parseVersionFromFileName(entrySourcePath);
+  if (fileNameVersion !== assembly.outputVersion) {
+    throw new Error(
+      `Entry source filename version must match assembly outputVersion: expected ${assembly.outputVersion}, actual ${fileNameVersion ?? "<missing>"}.`
+    );
+  }
 }
 
 function makeGeneratedHeader({ title, assemblyPath, subjectPack, sourceLayers, outputVersion, kind }) {
@@ -138,11 +160,23 @@ function buildEntryContent(assemblyPath, assembly, entryMarkdown, sourceLayers) 
   return `${header}${body.trim()}\n`;
 }
 
+// The compiled file names embed outputVersion; keeping the pattern in this one
+// function makes outputVersion the single version carrier a bump has to edit.
+export function deriveAssemblyOutputPaths(assembly, assemblyDir) {
+  const stem = `试卷参考答案交付规范-${assembly.subjectLabel}`;
+  const compiledDir = assertInside(path.join(assemblyDir, "..", "compiled"), path.join(assemblyDir, "..", "compiled"), "compiled output");
+  return {
+    fullOutputPath: assertInside(compiledDir, path.join(compiledDir, `${stem}-完整版-${assembly.outputVersion}.md`), "full output"),
+    entryOutputPath: assertInside(compiledDir, path.join(compiledDir, `${stem}-调用版-${assembly.outputVersion}.md`), "entry output")
+  };
+}
+
 export function generateAssemblyOutputs(assemblyFilePath) {
-  const assembly = readJson(assemblyFilePath);
+  const assembly = readJsonFile(assemblyFilePath);
   const assemblyDir = path.dirname(assemblyFilePath);
+  const sourceRoot = path.dirname(assemblyDir);
   const sourceLayers = (assembly.sourceLayers ?? []).map((layer) => {
-    const absolutePath = path.resolve(assemblyDir, layer.path);
+    const absolutePath = assertInside(sourceRoot, path.resolve(assemblyDir, layer.path), "source layer");
     return {
       ...layer,
       absolutePath,
@@ -150,17 +184,18 @@ export function generateAssemblyOutputs(assemblyFilePath) {
     };
   });
 
-  const entrySourcePath = path.resolve(assemblyDir, assembly.entrySource);
+  const entrySourcePath = assertInside(sourceRoot, path.resolve(assemblyDir, assembly.entrySource), "entry source");
+  const entrySourceMarkdown = fs.readFileSync(entrySourcePath, "utf8");
+  assertEntrySourceVersion(assembly, entrySourceMarkdown, entrySourcePath);
   const fullContent = buildFullContent(assemblyFilePath, assembly, sourceLayers);
   const entryContent = buildEntryContent(
     assemblyFilePath,
     assembly,
-    fs.readFileSync(entrySourcePath, "utf8"),
+    entrySourceMarkdown,
     sourceLayers
   );
 
-  const fullOutputPath = path.resolve(assemblyDir, assembly.fullOutput);
-  const entryOutputPath = path.resolve(assemblyDir, assembly.entryOutput);
+  const { fullOutputPath, entryOutputPath } = deriveAssemblyOutputPaths(assembly, assemblyDir);
 
   return {
     assembly,
@@ -243,7 +278,7 @@ function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectInvocation(import.meta.url)) {
   try {
     main();
   } catch (error) {

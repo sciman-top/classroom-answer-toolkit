@@ -61,12 +61,20 @@ function providerEnv(baseUrl, roleSuffix, apiKey) {
   ]);
 }
 
+function modelFamilyEnv() {
+  return {
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_SOL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_TERRA: "gpt-6.1-terra",
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_LUNA: "gpt-6-luna"
+  };
+}
+
 // normalizeConfig reads the egress switch from the same env object it parses
 // providers from, so every in-process config must carry it explicitly.
 const EGRESS_ENV = { CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED: "true" };
 
 const FAILover_OPTIONS = {
-  mode: "answer",
+  mode: "blind_generation",
   prompt: "p",
   provider: "all",
   qualityProfile: "sol-high",
@@ -95,6 +103,7 @@ test("requestAnswerWithFailover continues to fallback after a provider-local 401
     const config = normalizeConfig({
       ...EGRESS_ENV,
       CLASSROOM_TOOLKIT_AI_RUNTIME_DIRECTORY: workDir,
+      ...modelFamilyEnv(),
       ...providerEnv(baseUrl, "PRIMARY", "primary-key"),
       ...providerEnv(baseUrl, "FALLBACK_1", "fallback-key")
     });
@@ -123,6 +132,7 @@ test("requestAnswerWithFailover still fails closed on a generic non-retryable st
     const config = normalizeConfig({
       ...EGRESS_ENV,
       CLASSROOM_TOOLKIT_AI_RUNTIME_DIRECTORY: workDir,
+      ...modelFamilyEnv(),
       ...providerEnv(baseUrl, "PRIMARY", "primary-key"),
       ...providerEnv(baseUrl, "FALLBACK_1", "fallback-key")
     });
@@ -148,6 +158,7 @@ test("main() success path writes answer and schema-valid summary through a fake 
       const envLines = [
         "CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED=true",
         `CLASSROOM_TOOLKIT_AI_RUNTIME_DIRECTORY=${workDir}`,
+        ...Object.entries(modelFamilyEnv()).map(([key, value]) => `${key}=${value}`),
         ...Object.entries(providerEnv(baseUrl, "PRIMARY", "primary-key"))
           .map(([key, value]) => `${key}=${value}`)
       ];
@@ -204,10 +215,72 @@ test("main() success path writes answer and schema-valid summary through a fake 
       assert.deepEqual(validateValueAgainstSchema(summary, summarySchemaPath), []);
       assert.equal(summary.kind, "live-answer-generation-summary");
       assert.equal(summary.provider, "primary");
-      assert.equal(summary.model, "gpt-5.6-sol");
+      assert.equal(summary.model, "gpt-6.1-sol");
       assert.equal(summary.reasoningEffort, "high");
       assert.equal(summary.mode, "blind_generation");
       assert.equal(summary.outputSha256.length, 64);
+    });
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
+
+test("main() redacts provider keys from a top-level provider error", async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "gateway-e2e-"));
+  const primaryKey = "primary-secret-key";
+  try {
+    await withServer((_request, response) => {
+      response.writeHead(400, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ error: { message: `provider echoed ${primaryKey}` } }));
+    }, async (baseUrl) => {
+      const envLines = [
+        "CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED=true",
+        `CLASSROOM_TOOLKIT_AI_RUNTIME_DIRECTORY=${workDir}`,
+        ...Object.entries(modelFamilyEnv()).map(([key, value]) => `${key}=${value}`),
+        ...Object.entries(providerEnv(baseUrl, "PRIMARY", primaryKey))
+          .map(([key, value]) => `${key}=${value}`)
+      ];
+      const envFile = path.join(workDir, "gateway.env");
+      fs.writeFileSync(envFile, `${envLines.join("\n")}\n`);
+      const outputPath = path.join(workDir, "answer.md");
+      const imagesDir = path.join(workDir, "pages");
+      fs.mkdirSync(imagesDir);
+      fs.writeFileSync(
+        path.join(imagesDir, "page-001.png"),
+        Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64")
+      );
+
+      const result = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [
+          path.join(toolDir, "answer-request.mjs"),
+          "--config-env-file", envFile,
+          "--images-dir", imagesDir,
+          "--output", outputPath,
+          "--quality-profile", "sol-high",
+          "--allow-cloud-egress",
+          "--timeout-ms", "30000"
+        ], {
+          env: { ...process.env, INIT_CWD: workDir }
+        });
+        let stderr = "";
+        const timer = setTimeout(() => {
+          child.kill();
+          reject(new Error("answer-request.mjs did not exit within 120 seconds."));
+        }, 120000);
+        child.stdout.resume();
+        child.stderr.on("data", (chunk) => {
+          stderr += chunk;
+        });
+        child.once("error", reject);
+        child.once("close", (status) => {
+          clearTimeout(timer);
+          resolve({ status, stderr });
+        });
+      });
+
+      assert.notEqual(result.status, 0);
+      assert.ok(result.stderr.includes("<redacted-key>"), result.stderr);
+      assert.equal(result.stderr.includes(primaryKey), false, result.stderr);
     });
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });

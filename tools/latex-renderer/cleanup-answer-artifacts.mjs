@@ -1,12 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { removePathRecursive } from "../safe-remove.mjs";
-import { parseArgvFlags } from "../shared.mjs";
-
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
+import { isDirectInvocation, parseArgvFlags, repositoryRoot as repoRoot } from "../shared.mjs";
 
 const usage = `Usage:
   npm --prefix tools/latex-renderer run cleanup -- [--dry-run] [--keep-review] [--keep-ocr] [extra-path...]
@@ -47,6 +43,10 @@ function isAllowedExtraPath(candidatePath) {
   return (
     normalized.includes(`${path.sep}.pdf-review${path.sep}`) ||
     normalized.endsWith(`${path.sep}.pdf-review`) ||
+    // Eval runs leave pid-suffixed work roots behind when the process is
+    // killed; without this entry no cleanup path could ever remove them.
+    normalized.includes(`${path.sep}.eval-work${path.sep}`) ||
+    normalized.endsWith(`${path.sep}.eval-work`) ||
     normalized.includes(`${path.sep}_ocr_work${path.sep}`) ||
     normalized.endsWith(`${path.sep}_ocr_work`) ||
     baseName.startsWith("_tmp_") ||
@@ -68,6 +68,14 @@ function resolveExtraPath(rawPath) {
 
   if (!isAllowedExtraPath(resolved)) {
     throw new Error(`Refusing to delete non-temporary path: ${rawPath}`);
+  }
+
+  // Removing a link itself is safe; traversing a linked parent can erase
+  // files outside the repository even when the lexical path is contained.
+  for (let parent = path.dirname(resolved); path.relative(repoRoot, parent) !== ""; parent = path.dirname(parent)) {
+    if (fs.lstatSync(parent).isSymbolicLink()) {
+      throw new Error(`Refusing to delete through a linked parent: ${rawPath}`);
+    }
   }
 
   return resolved;
@@ -101,7 +109,18 @@ function collectCandidates(options) {
 }
 
 function removePath(targetPath, dryRun) {
-  const stat = fs.lstatSync(targetPath);
+  // A concurrent cleanup/deliver can remove this candidate between
+  // collectCandidates and here; a vanished target is already clean, not an
+  // error that should fail the other process's successful delivery.
+  let stat;
+  try {
+    stat = fs.lstatSync(targetPath);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return { removed: false, kind: null };
+    }
+    throw error;
+  }
   const kind = stat.isDirectory() ? "dir" : "file";
   const relative = path.relative(repoRoot, targetPath);
 
@@ -110,31 +129,37 @@ function removePath(targetPath, dryRun) {
     return { removed: false, kind };
   }
 
-  removePathRecursive(targetPath);
+  try {
+    removePathRecursive(targetPath);
+  } catch (error) {
+    if (error.code === "ENOENT") {
+      return { removed: false, kind: null };
+    }
+    throw error;
+  }
   console.log(`removed ${kind}: ${relative}`);
   return { removed: true, kind };
 }
 
-function main() {
-  const options = parseArgs(process.argv.slice(2));
-
-  if (options.help) {
-    console.log(usage);
-    process.exit(0);
-  }
-
+// Core cleanup shared by the CLI and deliver's in-process call. Throws on
+// refusal-worthy paths; callers decide how to surface the failure.
+export function runCleanup(options) {
   const candidates = collectCandidates(options);
 
   if (candidates.length === 0) {
     console.log("No transient artifacts found.");
-    process.exit(0);
+    return;
   }
 
   let removedFiles = 0;
   let removedDirs = 0;
 
   for (const candidate of candidates) {
-    const { kind } = removePath(candidate, options.dryRun);
+    const { kind, removed } = removePath(candidate, options.dryRun);
+    // kind is null when a concurrent process already removed the candidate.
+    if (!removed && !options.dryRun) {
+      continue;
+    }
     if (kind === "dir") {
       removedDirs += 1;
     } else {
@@ -146,9 +171,24 @@ function main() {
   console.log(`${action} ${removedDirs} director${removedDirs === 1 ? "y" : "ies"} and ${removedFiles} file${removedFiles === 1 ? "" : "s"}.`);
 }
 
-try {
-  main();
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exit(2);
+function main() {
+  const options = parseArgs(process.argv.slice(2));
+
+  if (options.help) {
+    console.log(usage);
+    process.exit(0);
+  }
+
+  runCleanup(options);
+}
+
+// CLI-only guard: deliver imports runCleanup in-process, and an unguarded
+// top-level main() would consume deliver's argv and exit its process.
+if (isDirectInvocation(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  }
 }

@@ -3,9 +3,11 @@ import test from "node:test";
 import {
   findStrictKatexErrors,
   findLeakingDollarLines,
-  findUnbalancedLatexDelimiterLines
+  findUnbalancedLatexDelimiterLines,
+  findExecutableRawHtml,
+  validateChoiceLine
 } from "./validate-answer-markdown.mjs";
-import { repairSplitMathSpans } from "./inline-math.mjs";
+import { repairSplitMathSpans } from "./lib/inline-math.mjs";
 
 test("strict validator rejects bare CJK labels in inline and display math", () => {
   const findings = findStrictKatexErrors([
@@ -66,6 +68,21 @@ test("paren-delimited inline math is normalized before strict KaTeX and leak che
 
   const broken = String.raw`速度为 \(v=\frac{1}{2\)。`;
   assert.equal(findStrictKatexErrors(broken).length, 1);
+});
+
+test("strict check closes inline spans at the first dollar like the renderer scanner", () => {
+  // The shared scanner closes a span at the first `$`, so `\$` inside a span
+  // leaves a dangling `\` that strict KaTeX rejects; the previous dedicated
+  // regex accepted this shape while the renderer crashed on it.
+  const findings = findStrictKatexErrors(String.raw`$a \$ b$$c$`);
+  assert.equal(findings.length, 2);
+  assert.equal(findings[0].lineNumber, 1);
+
+  // A genuine escaped dollar after a consumed span stays literal text.
+  assert.deepEqual(
+    findStrictKatexErrors(String.raw`速度为 $v=2\,\mathrm{m/s}$，记作 \$5。`),
+    []
+  );
 });
 
 test("split-frac across adjacent math spans is repaired before checks", () => {
@@ -152,6 +169,11 @@ test("fenced code is opaque to delimiter and dollar-parity checks with accurate 
   assert.deepEqual(findLeakingDollarLines("```text\n单个 $\n```\n正文 $v=2$。"), []);
 });
 
+test("fenced executable HTML examples are not treated as raw HTML", () => {
+  assert.equal(findExecutableRawHtml("```html\n<script>alert(1)</script>\n```"), null);
+  assert.match(findExecutableRawHtml("正文<script>alert(1)</script>"), /<script/iu);
+});
+
 test("cross-line inline code spans are masked like single-line spans", () => {
   const span = [
     "记作 `值",
@@ -173,4 +195,28 @@ test("variable-length backtick runs only close on equal-length runs", () => {
   const text = "前 ``a$b`` 中 $E_{甲}$ 后";
   assert.deepEqual(findStrictKatexErrors(text).map((finding) => finding.lineNumber), [1]);
   assert.deepEqual(findLeakingDollarLines("记 ``a$$b`` 作 与 $v$。"), []);
+});
+
+test("choice ranges are structurally validated independently of optional subject rules", () => {
+  const rule = { severity: "hard" };
+  for (const line of [
+    "1-10：A、B、C、D、A、B、C、D、A、B",
+    "1—5：A、B、C、D",
+    "1—5：A、B、C、Z、A"
+  ]) {
+    const errors = [];
+    validateChoiceLine(line, 1, rule, errors, []);
+    assert.ok(errors.length > 0, `expected rejection: ${line}`);
+  }
+  const errors = [];
+  validateChoiceLine("1—5：A、B、C、D、A", 1, rule, errors, []);
+  assert.deepEqual(errors, []);
+  // The validator must stay structural: an exam with a different choice
+  // layout than the current golden corpus still validates.
+  const otherLayoutErrors = [];
+  validateChoiceLine("13—16：A、B、C、D", 1, rule, otherLayoutErrors, []);
+  assert.deepEqual(otherLayoutErrors, []);
+  const reversedErrors = [];
+  validateChoiceLine("6—2：A、B、C", 1, rule, reversedErrors, []);
+  assert.ok(reversedErrors.length > 0, "expected rejection of a reversed range");
 });

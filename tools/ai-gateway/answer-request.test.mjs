@@ -11,22 +11,24 @@ import { fileURLToPath } from "node:url";
 import {
   buildPrompt,
   buildIndexedChoiceCandidate,
-  buildAnswerRequestBody,
   applyReferenceChoiceAnswers,
   applySemanticChoiceFindings,
   parseSemanticChoiceFindings,
-  buildAnswerRoutingSummary,
   normalizeAnswerMarkdown,
-  resolveAnswerTransportPolicy,
   resolveDefaultPromptPath,
-  resolveImageEvidenceLabels,
+  resolveImageEvidenceLabels
+} from "./answer-tasks.mjs";
+import {
+  buildAnswerRequestBody,
+  resolveAnswerTransportPolicy,
   selectAnswerRoute,
   requestAnswerWithFailover
-} from "./answer-request.mjs";
+} from "./answer-transport.mjs";
+import { buildAnswerRoutingSummary } from "./answer-request.mjs";
 import {
   normalizeConfig,
+  readDeclaredModelFamilies,
   runInExecutionSlot,
-  runLiveTextProbes,
   validateConfig
 } from "./validate-config.mjs";
 import { acquirePresetHealthLock, presetOrderForRequest } from "./gateway-runtime.mjs";
@@ -213,30 +215,85 @@ test("gateway config discovers ordered AI tiers and inherits primary connection 
   assert.deepEqual(aiProviders.map(({ executionSlot }) => executionSlot), [1, 2, 3, 1, 4, 5, 1, 4, 5]);
 });
 
-test("visual audit prompt treats audit images as source evidence rather than reference answers", () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "classroom-answer-visual-audit-prompt-"));
-  const promptPath = path.join(directory, "spec.md");
-  try {
-    writeFileSync(promptPath, "v8.14 production specification", "utf8");
-    const prompt = buildPrompt(promptPath, {
-      mode: "visual_audit",
-      candidateMarkdown: "# 参考答案\n\n1—5：B、C、C、B、D\n\n17. ④0.16 A。",
-      sourcePageCount: 8,
-      auditImageCount: 8
-    });
+test("model families keep stable routing identifiers while provider IDs change", () => {
+  const config = normalizeConfig({
+    CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED: "true",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_BASE_URL: "https://primary.example.com/v1",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_API_KEY: "primary-key",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_TEXT_MODEL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_VISION_MODEL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_REASONING_EFFORT: "high",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_1_INHERIT_PRIMARY: "true",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_1_TEXT_MODEL: "gpt-5.6-terra",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_1_VISION_MODEL: "gpt-5.6-terra",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_1_REASONING_EFFORT: "medium",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_2_INHERIT_PRIMARY: "true",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_2_TEXT_MODEL: "gpt-6-luna",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_2_VISION_MODEL: "gpt-6-luna",
+    CLASSROOM_TOOLKIT_AI_FALLBACK_2_REASONING_EFFORT: "high",
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_SOL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_TERRA: "gpt-6.1-terra",
+    CLASSROOM_TOOLKIT_AI_MODEL_FAMILY_LUNA: "gpt-6-luna",
+    CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_1: "sol-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_2: "sol-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_3: "sol-medium",
+    CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_4: "sol-medium",
+    CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_5: "sol-low",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-high"
+  });
 
-    assert.match(prompt, /无参考答案视觉审计任务/);
-    assert.match(prompt, /不是参考答案/);
-    assert.match(prompt, /逐项反证/);
-    assert.match(prompt, /承重绳段/);
-    assert.match(prompt, /实际连接导线的接线柱/);
-    assert.match(prompt, /量程.*分度值.*指针/);
-    assert.match(prompt, /刻度尺.*两端/);
-    assert.match(prompt, /无法可靠判读/);
-    assert.match(prompt, /0\.16 A/);
-    assert.doesNotMatch(prompt, /参考答案是答案取值的权威来源/);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
+  assert.deepEqual(config.modelFamilies, {
+    sol: "gpt-6.1-sol",
+    terra: "gpt-6.1-terra",
+    luna: "gpt-6-luna"
+  });
+  const route = selectAnswerRoute(config, "blind_generation", "all", "sol-high");
+  assert.equal(route.providers[0].visionModel, "gpt-6.1-sol");
+  assert.deepEqual(route.orderedPresets, ["sol", "terra", "luna"]);
+  assert.deepEqual(
+    route.presetRoutes.map(({ preset, providers }) => ({ preset, model: providers[0]?.visionModel })),
+    [
+      { preset: "sol", model: "gpt-6.1-sol" },
+      { preset: "terra", model: "gpt-6.1-terra" },
+      { preset: "luna", model: "gpt-6-luna" }
+    ]
+  );
+});
+
+test("subject-pack model families provide portable provider IDs without local env overrides", () => {
+  const config = normalizeConfig({
+    CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED: "true",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_BASE_URL: "https://primary.example.com/v1",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_API_KEY: "primary-key",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_TEXT_MODEL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_VISION_MODEL: "gpt-6.1-sol",
+    CLASSROOM_TOOLKIT_AI_PRIMARY_REASONING_EFFORT: "high"
+  }, { subjectPack: "junior-physics-answer" });
+
+  assert.deepEqual(config.modelFamilies, {
+    sol: "gpt-6.1-sol",
+    terra: "gpt-5.6-terra",
+    luna: "gpt-6-luna"
+  });
+  assert.deepEqual(validateConfig(config, { allowMissingSecrets: true }, []).errors, []);
+});
+
+test("every routable subject pack declares the three portable model families", () => {
+  for (const subjectPack of ["junior-physics-answer", "senior-physics-answer", "math-answer"]) {
+    assert.deepEqual(readDeclaredModelFamilies(subjectPack), {
+      sol: "gpt-6.1-sol",
+      terra: "gpt-5.6-terra",
+      luna: "gpt-6-luna"
+    });
   }
 });
 
@@ -286,12 +343,12 @@ test("visual findings and merge prompts separate evidence extraction from Markdo
 
 test("preset routes stay model-family closed and order preset failover", () => {
   const providers = [
-    { lane: "ai", role: "fallback_8", visionModel: "gpt-5.6-luna", reasoningEffort: "medium" },
-    { lane: "ai", role: "fallback_7", visionModel: "gpt-5.6-luna", reasoningEffort: "high" },
-    { lane: "ai", role: "fallback_6", visionModel: "gpt-5.6-luna", reasoningEffort: "xhigh" },
-    { lane: "ai", role: "fallback_5", visionModel: "gpt-5.6-terra", reasoningEffort: "medium" },
-    { lane: "ai", role: "fallback_4", visionModel: "gpt-5.6-terra", reasoningEffort: "high" },
-    { lane: "ai", role: "fallback_3", visionModel: "gpt-5.6-terra", reasoningEffort: "xhigh" },
+    { lane: "ai", role: "fallback_8", visionModel: "gpt-5.6-luna", reasoningEffort: "high" },
+    { lane: "ai", role: "fallback_7", visionModel: "gpt-5.6-luna", reasoningEffort: "xhigh" },
+    { lane: "ai", role: "fallback_6", visionModel: "gpt-5.6-luna", reasoningEffort: "max" },
+    { lane: "ai", role: "fallback_5", visionModel: "gpt-5.6-terra", reasoningEffort: "high" },
+    { lane: "ai", role: "fallback_4", visionModel: "gpt-5.6-terra", reasoningEffort: "xhigh" },
+    { lane: "ai", role: "fallback_3", visionModel: "gpt-5.6-terra", reasoningEffort: "max" },
     { lane: "ai", role: "fallback_2", visionModel: "gpt-5.6-sol", reasoningEffort: "low" },
     { lane: "ai", role: "fallback_1", visionModel: "gpt-5.6-sol", reasoningEffort: "medium" },
     { lane: "ai", role: "primary", visionModel: "gpt-5.6-sol", reasoningEffort: "high" },
@@ -306,25 +363,25 @@ test("preset routes stay model-family closed and order preset failover", () => {
   ]);
   assert.deepEqual(solRoute.presetRoutes.map(({ preset, qualityProfile, orderedRoles }) => ({ preset, qualityProfile, orderedRoles })), [
     { preset: "sol", qualityProfile: "sol-high", orderedRoles: ["primary"] },
-    { preset: "terra", qualityProfile: "terra-xhigh", orderedRoles: ["fallback_3"] },
-    { preset: "luna", qualityProfile: "luna-xhigh", orderedRoles: ["fallback_6"] }
+    { preset: "terra", qualityProfile: "terra-max", orderedRoles: ["fallback_3"] },
+    { preset: "luna", qualityProfile: "luna-max", orderedRoles: ["fallback_6"] }
   ]);
 
   const terraRoute = selectAnswerRoute({ providers }, "visual_audit_findings", "all", "terra-xhigh");
   assert.deepEqual(terraRoute.orderedPresets, ["terra", "sol", "luna"]);
   assert.deepEqual(terraRoute.providers.map(({ role, visionModel }) => ({ role, visionModel })), [
-    { role: "fallback_3", visionModel: "gpt-5.6-terra" }
+    { role: "fallback_4", visionModel: "gpt-5.6-terra" }
   ]);
   assert.deepEqual(terraRoute.presetRoutes.map(({ preset, qualityProfile }) => ({ preset, qualityProfile })), [
     { preset: "terra", qualityProfile: "terra-xhigh" },
-    { preset: "sol", qualityProfile: "sol-high" },
+    { preset: "sol", qualityProfile: "sol-medium" },
     { preset: "luna", qualityProfile: "luna-xhigh" }
   ]);
 
   const expectedTierRoutes = [
-    ["sol-medium", ["sol-medium", "terra-high", "luna-high"]],
-    ["terra-high", ["terra-high", "sol-medium", "luna-high"]],
-    ["luna-high", ["luna-high", "sol-medium", "terra-high"]]
+    ["sol-medium", ["sol-medium", "terra-xhigh", "luna-xhigh"]],
+    ["terra-xhigh", ["terra-xhigh", "sol-medium", "luna-xhigh"]],
+    ["luna-xhigh", ["luna-xhigh", "sol-medium", "terra-xhigh"]]
   ];
   for (const [profile, expectedProfiles] of expectedTierRoutes) {
     const route = selectAnswerRoute({ providers }, "reference_review", "all", profile);
@@ -346,25 +403,25 @@ test("each preset binds all five slots to only its own three profiles", () => {
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_3: "sol-medium",
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_4: "sol-low",
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_5: "sol-medium",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-medium",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-medium",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-high"
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-xhigh"
   });
 
   const route = selectAnswerRoute(config, "blind_generation", "all", "sol-medium");
   assert.equal(config.providers.length, 1);
   assert.equal(config.presetSlotsExplicit, true);
   assert.deepEqual(config.presetSlotBindings.sol, ["sol-high", "sol-high", "sol-medium", "sol-low", "sol-medium"]);
-  assert.deepEqual(config.presetSlotBindings.terra, ["terra-xhigh", "terra-xhigh", "terra-high", "terra-medium", "terra-high"]);
-  assert.deepEqual(config.presetSlotBindings.luna, ["luna-xhigh", "luna-xhigh", "luna-high", "luna-medium", "luna-high"]);
-  assert.deepEqual(route.orderedQualityProfiles, ["sol-medium", "terra-high", "luna-high"]);
+  assert.deepEqual(config.presetSlotBindings.terra, ["terra-max", "terra-max", "terra-xhigh", "terra-high", "terra-xhigh"]);
+  assert.deepEqual(config.presetSlotBindings.luna, ["luna-max", "luna-max", "luna-xhigh", "luna-high", "luna-xhigh"]);
+  assert.deepEqual(route.orderedQualityProfiles, ["sol-medium", "terra-xhigh", "luna-xhigh"]);
   assert.deepEqual(route.orderedExecutionSlots, [3, 5]);
   assert.deepEqual(route.providers.map(({ role, visionModel, reasoningEffort, executionSlot }) => ({
     role, visionModel, reasoningEffort, executionSlot
@@ -484,16 +541,16 @@ test("repeated preset bindings let one quality tier occupy its two assigned slot
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_3: "sol-medium",
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_4: "sol-medium",
     CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_5: "sol-low",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-medium",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-xhigh",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-high",
-    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-medium"
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-high",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-max",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-xhigh",
+    CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-high"
   });
   config.runtimeDirectory = path.join(directory, ".gateway-runtime");
   const requestOptions = {
@@ -622,86 +679,6 @@ test("preset-health lock serializes independent CLI processes separately from ex
   }
 });
 
-test("live probes project one shared connection across all nine quality profiles", async () => {
-  const originalFetch = globalThis.fetch;
-  const calls = [];
-  let runtimeDirectory = null;
-  globalThis.fetch = async (_url, request) => {
-    calls.push(JSON.parse(request.body));
-    return new Response(JSON.stringify({ output_text: "OK" }), { status: 200 });
-  };
-
-  try {
-    const config = normalizeConfig({
-      CLASSROOM_TOOLKIT_CLOUD_EGRESS_ENABLED: "true",
-      CLASSROOM_TOOLKIT_AI_EXECUTION_SLOT_COUNT: "5",
-      CLASSROOM_TOOLKIT_AI_PRIMARY_BASE_URL: "https://primary.example.com/v1",
-      CLASSROOM_TOOLKIT_AI_PRIMARY_API_KEY: "primary-key",
-      CLASSROOM_TOOLKIT_AI_PRIMARY_TEXT_MODEL: "gpt-5.6-sol",
-      CLASSROOM_TOOLKIT_AI_PRIMARY_VISION_MODEL: "gpt-5.6-sol",
-      CLASSROOM_TOOLKIT_AI_PRIMARY_REASONING_EFFORT: "high",
-      CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_1: "sol-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_2: "sol-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_3: "sol-medium",
-      CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_4: "sol-medium",
-      CLASSROOM_TOOLKIT_AI_PRESET_SOL_SLOT_5: "sol-low",
-      CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_1: "terra-xhigh",
-      CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_2: "terra-xhigh",
-      CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_3: "terra-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_4: "terra-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_TERRA_SLOT_5: "terra-medium",
-      CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_1: "luna-xhigh",
-      CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_2: "luna-xhigh",
-      CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_3: "luna-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_4: "luna-high",
-      CLASSROOM_TOOLKIT_AI_PRESET_LUNA_SLOT_5: "luna-medium"
-    });
-    runtimeDirectory = mkdtempSync(path.join(os.tmpdir(), "classroom-answer-probe-runtime-"));
-    config.runtimeDirectory = runtimeDirectory;
-    const results = await runLiveTextProbes(config, {
-      live: "text",
-      allowCloudEgress: true,
-      provider: "all",
-      timeoutMs: 1000
-    });
-
-    assert.equal(results.length, 9);
-    assert.ok(results.every((result) => result.ok));
-    assert.deepEqual(results.map(({ qualityProfile, model, reasoningEffort, executionSlot }) => ({
-      qualityProfile,
-      model,
-      reasoningEffort,
-      executionSlot
-    })), [
-      { qualityProfile: "sol-high", model: "gpt-5.6-sol", reasoningEffort: "high", executionSlot: 1 },
-      { qualityProfile: "sol-medium", model: "gpt-5.6-sol", reasoningEffort: "medium", executionSlot: 3 },
-      { qualityProfile: "sol-low", model: "gpt-5.6-sol", reasoningEffort: "low", executionSlot: 5 },
-      { qualityProfile: "terra-xhigh", model: "gpt-5.6-terra", reasoningEffort: "xhigh", executionSlot: 1 },
-      { qualityProfile: "terra-high", model: "gpt-5.6-terra", reasoningEffort: "high", executionSlot: 3 },
-      { qualityProfile: "terra-medium", model: "gpt-5.6-terra", reasoningEffort: "medium", executionSlot: 5 },
-      { qualityProfile: "luna-xhigh", model: "gpt-5.6-luna", reasoningEffort: "xhigh", executionSlot: 1 },
-      { qualityProfile: "luna-high", model: "gpt-5.6-luna", reasoningEffort: "high", executionSlot: 3 },
-      { qualityProfile: "luna-medium", model: "gpt-5.6-luna", reasoningEffort: "medium", executionSlot: 5 }
-    ]);
-    assert.deepEqual(calls.map(({ model, reasoning }) => ({ model, effort: reasoning.effort })), [
-      { model: "gpt-5.6-sol", effort: "high" },
-      { model: "gpt-5.6-sol", effort: "medium" },
-      { model: "gpt-5.6-sol", effort: "low" },
-      { model: "gpt-5.6-terra", effort: "xhigh" },
-      { model: "gpt-5.6-terra", effort: "high" },
-      { model: "gpt-5.6-terra", effort: "medium" },
-      { model: "gpt-5.6-luna", effort: "xhigh" },
-      { model: "gpt-5.6-luna", effort: "high" },
-      { model: "gpt-5.6-luna", effort: "medium" }
-    ]);
-  } finally {
-    globalThis.fetch = originalFetch;
-    if (typeof runtimeDirectory === "string") {
-      rmSync(runtimeDirectory, { recursive: true, force: true });
-    }
-  }
-});
-
 test("execution slot FIFO wait is bounded by the attempt timeout", async () => {
   let signalStarted;
   const started = new Promise((resolve) => {
@@ -745,8 +722,8 @@ test("auto failover probes Terra after Sol and probes Luna after a later Terra f
   let requestRound = 0;
   const providers = [
     { lane: "ai", role: "primary", baseUrl: "https://primary.example.com/v1", apiKey: "key", visionSurface: "responses", visionModel: "gpt-5.6-sol", reasoningEffort: "high" },
-    { lane: "ai", role: "fallback_3", baseUrl: "https://terra.example.com/v1", apiKey: "key", visionSurface: "responses", visionModel: "gpt-5.6-terra", reasoningEffort: "xhigh" },
-    { lane: "ai", role: "fallback_6", baseUrl: "https://luna.example.com/v1", apiKey: "key", visionSurface: "responses", visionModel: "gpt-5.6-luna", reasoningEffort: "xhigh" }
+    { lane: "ai", role: "fallback_3", baseUrl: "https://terra.example.com/v1", apiKey: "key", visionSurface: "responses", visionModel: "gpt-5.6-terra", reasoningEffort: "max" },
+    { lane: "ai", role: "fallback_6", baseUrl: "https://luna.example.com/v1", apiKey: "key", visionSurface: "responses", visionModel: "gpt-5.6-luna", reasoningEffort: "max" }
   ];
   globalThis.fetch = async (_url, request) => {
     const body = JSON.parse(request.body);
@@ -926,6 +903,11 @@ function createConfig(surface = "responses", runtimeDirectory = "") {
   return {
     cloudEgressEnabled: true,
     runtimeDirectory: runtimeDirectory || path.join(os.tmpdir(), "classroom-answer-test-runtime", String(process.pid)),
+    modelFamilies: {
+      sol: "gpt-5.6-sol",
+      terra: "gpt-5.6-terra",
+      luna: "gpt-5.6-luna"
+    },
     providers: [
       {
         lane: "ai",
@@ -1626,7 +1608,7 @@ test("answer request refuses to overwrite one of its inputs", () => {
     const result = spawnSync(process.execPath, [
       fileURLToPath(new URL("./answer-request.mjs", import.meta.url)),
       "--prompt-file", promptPath,
-      "--image", imagePaths[0],
+      "--images-dir", path.dirname(imagePaths[0]),
       "--output", promptPath
     ], {
       cwd: directory,
@@ -1635,6 +1617,32 @@ test("answer request refuses to overwrite one of its inputs", () => {
 
     assert.notEqual(result.status, 0);
     assert.match(`${result.stdout}\n${result.stderr}`, /must not overwrite/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("answer request protects env configuration and rejects overflowing timers", () => {
+  const { directory, imagePaths } = createPageImages(1);
+  const envPath = path.join(directory, ".env");
+  const promptPath = path.join(directory, "spec.md");
+  writeFileSync(envPath, "fixture-config", "utf8");
+  writeFileSync(promptPath, "spec", "utf8");
+  try {
+    for (const extra of [
+      ["--output", envPath],
+      ["--output", path.join(directory, "answer.md"), "--summary-out", envPath],
+      ["--output", path.join(directory, "answer.md"), "--timeout-ms", "2147483648"]
+    ]) {
+      const result = spawnSync(process.execPath, [
+        fileURLToPath(new URL("./answer-request.mjs", import.meta.url)),
+        "--prompt-file", promptPath, "--images-dir", path.dirname(imagePaths[0]),
+        "--config-env-file", envPath, ...extra
+      ], { cwd: directory, encoding: "utf8" });
+      assert.notEqual(result.status, 0);
+      assert.match(`${result.stdout}\n${result.stderr}`, /must not overwrite|timeout-ms/);
+      assert.equal(readFileSync(envPath, "utf8"), "fixture-config");
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -1650,7 +1658,7 @@ test("answer request refuses a summary path that overwrites an input or output",
       const result = spawnSync(process.execPath, [
         fileURLToPath(new URL("./answer-request.mjs", import.meta.url)),
         "--prompt-file", promptPath,
-        "--image", imagePaths[0],
+        "--images-dir", path.dirname(imagePaths[0]),
         "--output", outputPath,
         "--summary-out", summaryPath
       ], {
@@ -1760,6 +1768,58 @@ test("reference review deterministically overwrites the two ten-question choice 
   assert.match(reviewed.markdown, /6—10：C、B、B、D、D/);
 });
 
+test("numbered reference extraction accepts consecutive 1..10 answer markers", () => {
+  const wellFormed = [
+    "1．【答案】B",
+    "2．【答案】A",
+    "3．【答案】A",
+    "4．【答案】D",
+    "5．【答案】A",
+    "6．【答案】C",
+    "7．【答案】B",
+    "8．【答案】B",
+    "9．【答案】D",
+    "10．【答案】D"
+  ].join("\n");
+
+  const reviewed = applyReferenceChoiceAnswers(
+    "# 物理试卷参考答案\n\n1—5：C、B、D、D、D\n6—10：C、B、C、D、D",
+    wellFormed
+  );
+
+  assert.equal(reviewed.applied, true);
+  assert.match(reviewed.markdown, /1—5：B、A、A、D、A/);
+  assert.match(reviewed.markdown, /6—10：C、B、B、D、D/);
+});
+
+test("enumerated explanation lines reject the numbered strategy instead of binding false answers", () => {
+  // A line-start enumeration inside an explanation previously created a false
+  // question segment; the consecutive-marker chain must reject the whole
+  // numbered strategy (fail-safe) rather than bind an answer to the number.
+  const contaminated = [
+    "1．【答案】B",
+    "2．【答案】A",
+    "解析：实验分三步完成。",
+    "3． 将小球由静止释放并计时",
+    "4．【答案】D",
+    "5．【答案】A",
+    "6．【答案】C",
+    "7．【答案】B",
+    "8．【答案】B",
+    "9．【答案】D",
+    "10．【答案】D"
+  ].join("\n");
+
+  const reviewed = applyReferenceChoiceAnswers(
+    "# 物理试卷参考答案\n\n1—5：C、B、D、D、D\n6—10：C、B、C、D、D",
+    contaminated
+  );
+
+  assert.equal(reviewed.applied, false);
+  assert.match(reviewed.markdown, /1—5：C、B、D、D、D/);
+  assert.match(reviewed.markdown, /6—10：C、B、C、D、D/);
+});
+
 test("semantic findings deterministically apply only explicit confirmed choice corrections", () => {
   const baseline = [
     "# 物理试卷参考答案",
@@ -1805,6 +1865,27 @@ test("semantic findings deterministically apply only explicit confirmed choice c
   assert.match(result.markdown, /1—5：D、C、D、D、A/);
   assert.match(result.markdown, /6—10：D、A、B、A、C/);
   assert.match(result.markdown, /11—12：C、C/);
+  // The merge model's own letters (A/A/A…, B/B/B…, D/D) differ from the
+  // deterministic rebuild on every range; the override count keeps that
+  // replacement observable instead of silently reverting model output.
+  assert.equal(result.overriddenModelLetters, 3);
+});
+
+test("semantic choice parser accepts half-width colons from drifted model output", () => {
+  const findings = [
+    "### 第6题",
+    "【语义确认修正】",
+    "独立结论: A",
+    "候选结论: D",
+    "建议修正: 改为 A"
+  ].join("\n");
+  const corrections = parseSemanticChoiceFindings(findings);
+  assert.deepEqual([...corrections.entries()], [[6, { candidate: "D", answer: "A" }]]);
+
+  const result = applySemanticChoiceFindings("# 参考答案\n\n6—10：D、A、D、B、C", findings);
+  assert.equal(result.applied, true);
+  assert.deepEqual(result.questions, [6]);
+  assert.match(result.markdown, /6—10：A、A、D、B、C/);
 });
 
 test("semantic findings ignore incomplete or unconfirmed corrections", () => {
@@ -1938,7 +2019,7 @@ test("default prompt resolves to the compiled full spec via the manifest", () =>
   assert.equal(existsSync(resolved), true);
 });
 
-test("explicit --image prints the deprecation warning", () => {
+test("removed --image flag is rejected as unknown", () => {
   const { directory, imagePaths } = createPageImages(1);
   const missingEnvFile = path.join(directory, "missing.env");
   try {
@@ -1953,13 +2034,13 @@ test("explicit --image prints the deprecation warning", () => {
     });
 
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /\[deprecated\] --image is deprecated/);
+    assert.match(result.stderr, /Unknown argument: --image/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });
 
-test("directory-based image inputs print no deprecation warning", () => {
+test("directory-based image inputs pass argument validation", () => {
   const { directory } = createPageImages(1);
   const missingEnvFile = path.join(directory, "missing.env");
   const candidatePath = path.join(directory, "candidate.md");
@@ -1980,10 +2061,32 @@ test("directory-based image inputs print no deprecation warning", () => {
       });
 
       assert.notEqual(result.status, 0);
-      // 到达配置加载层才证明参数校验已通过、弃用告警逻辑已执行，断言不空真。
+      // 到达配置加载层才证明参数校验已通过，断言不空真。
       assert.match(result.stderr, /Env file not found/);
-      assert.doesNotMatch(result.stderr, /\[deprecated\]/);
     }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("semantic merge refuses to run without original source images", () => {
+  const directory = mkdtempSync(path.join(os.tmpdir(), "classroom-answer-semantic-merge-images-"));
+  const missingEnvFile = path.join(directory, "missing.env");
+  const candidatePath = path.join(directory, "candidate.md");
+  const findingsPath = path.join(directory, "findings.md");
+  writeFileSync(candidatePath, "# 候选\n", "utf8");
+  writeFileSync(findingsPath, "# 发现\n", "utf8");
+  try {
+    const result = spawnSync(process.execPath, [
+      fileURLToPath(new URL("./answer-request.mjs", import.meta.url)),
+      "--config-env-file", missingEnvFile,
+      "--candidate-file", candidatePath,
+      "--semantic-findings-file", findingsPath,
+      "--output", path.join(directory, "merged.md")
+    ], { cwd: directory, encoding: "utf8" });
+
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Semantic merge requires --images-dir/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

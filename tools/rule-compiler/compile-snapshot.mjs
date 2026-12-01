@@ -1,12 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { compileResolvedSnapshot, writeResolvedSnapshot } from "./merge-rules.mjs";
 import { getDefaultSubjectPackName, normalizeSubjectPackName, readJsonFile, resolveRepoPath } from "./shared.mjs";
-import { parseArgvFlags } from "../shared.mjs";
+import { isDirectInvocation, parseArgvFlags, repositoryRoot as repoRoot } from "../shared.mjs";
 
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
 const defaultSubjectPack = getDefaultSubjectPackName();
 const defaultOutputRelativePath = ".snapshot-cache/resolved-snapshot.json";
 
@@ -28,13 +25,26 @@ export function resolveDefaultOutputRelativePath(subjectPack = defaultSubjectPac
   }
 
   const absoluteOutputPath = path.resolve(path.dirname(configPath), configuredPath);
-  return path.relative(repositoryRoot, absoluteOutputPath).replace(/\\/g, "/");
+  return path.relative(repositoryRoot, assertRepositoryContainedPath(absoluteOutputPath, repositoryRoot)).replace(/\\/g, "/");
+}
+
+export function assertRepositoryContainedPath(candidatePath, repositoryRoot = repoRoot) {
+  const root = path.resolve(repositoryRoot);
+  const candidate = path.resolve(candidatePath);
+  const relative = path.relative(root, candidate);
+  if (relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))) {
+    return candidate;
+  }
+  throw new Error(`Snapshot output must remain inside the repository: ${candidate}`);
 }
 
 export function parseArgs(argv) {
   return parseArgvFlags(argv, {
     stringFlags: { profile: true, "subject-pack": true, out: true },
     defaults: { profile: null, subjectPack: defaultSubjectPack, out: null, help: false },
+    // A typo like --subjectpack must fail loudly, not silently flip to the
+    // default subject pack and overwrite its snapshot (matches validate-json).
+    unknownFlag: "error",
     help: true
   });
 }
@@ -47,16 +57,23 @@ export function main(argv = process.argv.slice(2)) {
     return null;
   }
 
-  const outputRelativePath = options.out ?? resolveDefaultOutputRelativePath(options.subjectPack);
+  const outputRelativePath = assertRepositoryContainedPath(
+    path.resolve(repoRoot, options.out ?? resolveDefaultOutputRelativePath(options.subjectPack))
+  );
   const snapshot = compileResolvedSnapshot({
     profileName: options.profile,
     subjectPack: options.subjectPack
   });
-  const outputPath = writeResolvedSnapshot(snapshot, outputRelativePath);
-  console.log(outputPath);
-  return outputPath;
+  const writtenPath = writeResolvedSnapshot(snapshot, outputRelativePath);
+  console.log(writtenPath);
+  return writtenPath;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+if (isDirectInvocation(import.meta.url)) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

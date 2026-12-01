@@ -4,21 +4,16 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { getDefaultSubjectPackName, normalizeSubjectPackName } from "../rule-compiler/shared.mjs";
-import { resolveProfileSnapshotRelativePath } from "../rule-compiler/subject-pack-registry.mjs";
-import { parseArgvFlags } from "../shared.mjs";
-import { resolveLocalBrowserPath } from "./browser-candidates.mjs";
+import { fail, parseArgvFlags, readJsonFile, repositoryRoot as repoRoot, sha256File } from "../shared.mjs";
+import { writeTextFileAtomic } from "../atomic-write.mjs";
+import { removePathRecursive } from "../safe-remove.mjs";
+import { resolveLocalBrowserPath } from "./lib/browser-candidates.mjs";
 
 const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
 // Generous per-tool ceiling: visual pipelines run a full browser render, but a
 // wedged tool must not stall the eval suite indefinitely.
 const TOOL_TIMEOUT_MS = 5 * 60_000;
 let sharedBrowserWsEndpoint = null;
-
-function fail(message, code = 2) {
-  console.error(message);
-  process.exit(code);
-}
 
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
@@ -88,10 +83,6 @@ function runNodeTool(scriptFileName, args, options = {}) {
   });
 }
 
-function resolveBrowserPath() {
-  return resolveLocalBrowserPath();
-}
-
 function sameStringSet(expectedValues, actualValues) {
   if (expectedValues.length !== actualValues.length) {
     return false;
@@ -115,10 +106,6 @@ function firstPageImagePath(reviewDir) {
   return path.join(reviewDir, candidates[0]);
 }
 
-function readJson(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8"));
-}
-
 function deliverySnapshotMatches(compiledSnapshot, deliverySnapshot, snapshotMode) {
   if (!deliverySnapshot) {
     return false;
@@ -140,38 +127,13 @@ function loadSubjectPackManifest(subjectPack) {
   }
 
   return {
-    manifest: readJson(manifestPath),
+    manifest: readJsonFile(manifestPath),
     manifestPath
   };
 }
 
 function resolveManifestRelativePath(manifestPath, relativePath) {
   return path.resolve(path.dirname(manifestPath), relativePath);
-}
-
-function removePathWithRetry(targetPath, attempts = 5) {
-  let lastError = null;
-
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      fs.rmSync(targetPath, {
-        recursive: true,
-        force: true,
-        maxRetries: 5,
-        retryDelay: 100
-      });
-      return;
-    } catch (error) {
-      lastError = error;
-      if (!error || !["ENOTEMPTY", "EBUSY", "EPERM"].includes(error.code) || attempt === attempts - 1) {
-        break;
-      }
-    }
-  }
-
-  if (lastError) {
-    throw lastError;
-  }
 }
 
 function makeCaseWorkDir(evalWorkRoot, subjectPack, caseId, profile) {
@@ -190,7 +152,8 @@ async function main() {
   let visualPipelineCount = 0;
   let deliveryPipelineCount = 0;
   let browserServer = null;
-  removePathWithRetry(evalWorkRoot);
+  removePathRecursive(evalWorkRoot);
+  let runSucceeded = false;
   try {
     const datasetPath = options.dataset
       ? path.resolve(repoRoot, options.dataset)
@@ -229,11 +192,18 @@ async function main() {
       for (const profile of profiles) {
         profileExecutions += 1;
         const workDir = makeCaseWorkDir(evalWorkRoot, options.subjectPack, caseEntry.id, profile);
-        removePathWithRetry(workDir);
+        removePathRecursive(workDir);
         fs.mkdirSync(workDir, { recursive: true });
 
         let snapshotEntry = compiledSnapshots.get(profile);
         if (!snapshotEntry) {
+          // Deliberately NOT resolveProfileSnapshotRelativePath: eval needs
+          // eval-owned snapshot files. "default"-snapshotMode deliveries
+          // recompile the pack's canonical path mid-run, which would clobber a
+          // shared classroom snapshot and break the compiled-mode comparison
+          // against this in-memory copy (2026-10-10 eval regression). The
+          // per-pack/profile names keep the eval scratch isolated from
+          // gates/bootstrap/delivery outputs.
           const snapshotFileName = options.subjectPack === "junior-physics-answer"
             ? `resolved-snapshot.${profile}.json`
             : `resolved-snapshot.${options.subjectPack}.${profile}.json`;
@@ -259,7 +229,7 @@ async function main() {
           snapshotEntry = {
             snapshotRelativePath,
             compiledSnapshotPath,
-            compiledSnapshot: readJson(compiledSnapshotPath)
+            compiledSnapshot: readJsonFile(compiledSnapshotPath)
           };
           compiledSnapshots.set(profile, snapshotEntry);
           snapshotCompileCount += 1;
@@ -306,7 +276,7 @@ async function main() {
         let visualOk = true;
 
         if ((expectation.visualBaseline || expectation.delivery) && !browserServer) {
-          const browserPath = resolveBrowserPath();
+          const browserPath = resolveLocalBrowserPath();
           if (!browserPath) {
             throw new Error("No local Chromium, Chrome, or Edge executable found for answer eval.");
           }
@@ -357,11 +327,16 @@ async function main() {
           ]);
 
           visualOk = visualRun.status === 0;
+          // Record the measured margin even on success: without it a run that
+          // passes at 0.49% of a 0.5% budget looks identical to one at 0.00%,
+          // so cross-environment drift is invisible until it suddenly fails.
+          const diffRatioMatch = /Diff ratio:\s*([0-9.]+)/u.exec(visualRun.stdout ?? "");
           visual = {
             baseline: expectation.visualBaseline,
             actualImage: path.relative(repoRoot, actualImagePath),
             passed: visualOk,
             status: visualRun.status,
+            diffRatio: diffRatioMatch ? Number(diffRatioMatch[1]) : null,
             stdout: visualRun.stdout || undefined,
             stderr: visualRun.stderr || undefined
           };
@@ -375,6 +350,27 @@ async function main() {
               console.warn(visualRun.stderr.trimEnd());
             }
           }
+          if (visualOk && visual?.diffRatio !== null) {
+            const ignored = /ignored as rasterization noise at tolerance [0-9]+: ([0-9.]+)/u
+              .exec(visual.stdout ?? "");
+            const ignoredRatio = ignored ? Number(ignored[1]) : null;
+            if (ignoredRatio !== null && ignoredRatio > 0.02) {
+              visualOk = false;
+              visual.passed = false;
+              visual.ignoredDiffRatio = ignoredRatio;
+              console.warn(
+                `[eval] ${caseEntry.id}/${profile} ignored-rasterization ratio ${ignoredRatio} exceeds 2%;`
+                + " the tolerance cannot conceal a broad visual change."
+              );
+            }
+          }
+          if (visualOk && visual) {
+            visual.ignoredDiffRatio = (() => {
+              const ignored = /ignored as rasterization noise at tolerance [0-9]+: ([0-9.]+)/u
+                .exec(visual.stdout ?? "");
+              return ignored ? Number(ignored[1]) : null;
+            })();
+          }
         }
 
         let delivery = null;
@@ -385,10 +381,13 @@ async function main() {
           const deliverPdfPath = path.join(workDir, `${caseEntry.id}.${profile}.deliver.pdf`);
           const snapshotMode = expectation.delivery.snapshotMode === "default" ? "default" : "compiled";
           const snapshotArgs = snapshotMode === "default"
-            ? []
+            ? [
+                "--snapshot-path",
+                snapshotRelativePath
+              ]
             : [
                 "--snapshot-path",
-                path.relative(repoRoot, path.resolve(repoRoot, snapshotRelativePath)),
+                snapshotRelativePath,
                 "--skip-validate"
               ];
           const deliverRun = await runNodeTool("deliver-answer.mjs", [
@@ -413,7 +412,7 @@ async function main() {
               throw new Error(`Delivery manifest not found: ${deliveryManifestPath}`);
             }
 
-            const deliveryManifest = readJson(deliveryManifestPath);
+            const deliveryManifest = readJsonFile(deliveryManifestPath);
             // Manifest paths may be relative to the manifest itself (2026-08-27
             // portability contract); resolve against the manifest directory.
             const deliverySnapshotPath = typeof deliveryManifest.snapshotPath === "string"
@@ -439,8 +438,29 @@ async function main() {
               && fs.existsSync(deliveryReviewManifestPath)
               && Array.isArray(deliveryManifest.integrity?.reviewFiles)
               && deliveryManifest.integrity.reviewFiles.length > 0;
+            const reviewManifest = deliveryReviewManifestPath && fs.existsSync(deliveryReviewManifestPath)
+              ? readJsonFile(deliveryReviewManifestPath)
+              : null;
+            const reviewFilesMatch = Boolean(
+              reviewManifest
+              && reviewManifest.kind === "pdf-source-review"
+              && reviewManifest.inputSha256 === deliveryManifest.integrity?.output?.sha256
+              && Array.isArray(reviewManifest.pages)
+              && reviewManifest.pages.length > 0
+              && reviewManifest.pages.every((page) =>
+                typeof page.imagePath === "string"
+                && fs.existsSync(path.isAbsolute(page.imagePath)
+                  ? page.imagePath
+                  : path.resolve(deliveryReviewDir, page.imagePath))
+              )
+              && deliveryManifest.integrity.reviewFiles.every((entry) => {
+                const filePath = path.resolve(path.dirname(deliveryManifestPath), entry.path);
+                return fs.existsSync(filePath)
+                  && sha256File(filePath) === entry.sha256;
+              })
+            );
             const deliverySnapshot = deliverySnapshotPath && fs.existsSync(deliverySnapshotPath)
-              ? readJson(deliverySnapshotPath)
+              ? readJsonFile(deliverySnapshotPath)
               : null;
             const snapshotMatch = deliveryManifest.snapshotId === compiledSnapshot.snapshotId
               && deliveryManifest.snapshot?.id === compiledSnapshot.snapshotId
@@ -468,7 +488,16 @@ async function main() {
             const ocrMatch = Object.entries(expectedOcr)
               .every(([key, value]) => actualOcr[key] === value);
 
-            deliveryOk = snapshotMatch && reviewPackageMatch && graphicsMatch && statusMatch && ocrMatch;
+            deliveryOk = snapshotMatch && reviewPackageMatch && reviewFilesMatch && graphicsMatch && statusMatch && ocrMatch;
+            if (deliveryOk && snapshotMode === "default") {
+              const validator = await runNodeTool("validate-delivery-manifest.mjs", [
+                "--manifest", path.relative(repoRoot, deliveryManifestPath)
+              ]);
+              deliveryOk = validator.status === 0;
+              if (!deliveryOk) {
+                console.warn(`[eval] ${caseEntry.id}/${profile} service-relative manifest failed validation: ${validator.stderr}`);
+              }
+            }
             delivery = {
               manifestPath: path.relative(repoRoot, deliveryManifestPath),
               pdfPath: path.relative(repoRoot, deliverPdfPath),
@@ -477,6 +506,7 @@ async function main() {
               snapshotMatch,
               expectedSnapshotPath: path.relative(repoRoot, expectedDeliverySnapshotPath),
               reviewPackageMatch,
+              reviewFilesMatch,
               expectedReviewDir: path.relative(repoRoot, expectedDeliveryReviewDir),
               expectedGraphics,
               actualGraphics,
@@ -545,7 +575,13 @@ async function main() {
       }
 
       caseResults.push(caseResult);
-      console.log(`[eval] ${caseResult.id}: ${caseResult.ok ? "passed" : "failed"}`);
+      const visualMargins = Object.values(caseResult.profiles ?? {})
+        .map((entry) => entry?.actual?.visual)
+        .filter((entry) => entry && typeof entry.diffRatio === "number");
+      const visualSummary = visualMargins.length > 0
+        ? ` (visual diff max ${Math.max(...visualMargins.map((entry) => entry.diffRatio)).toFixed(4)})`
+        : "";
+      console.log(`[eval] ${caseResult.id}: ${caseResult.ok ? "passed" : "failed"}${visualSummary}`);
     }
 
     const output = {
@@ -554,15 +590,22 @@ async function main() {
       assetVersion: dataset.assetVersion ?? manifest.version ?? "unknown",
       generatedAt: new Date().toISOString(),
       ok,
+      // Every case records `actualImage` relative to the repo root. Keep the
+      // work root visible so a failure can be reproduced and diffed instead of
+      // pointing at files that were already deleted.
+      workRoot: path.relative(repoRoot, evalWorkRoot),
       cases: caseResults
     };
 
-    fs.writeFileSync(resultsPath, `${JSON.stringify(output, null, 2)}\n`, "utf8");
+    // workspace-health parses this file; a crash mid-write must not leave a
+    // torn JSON that reads as a failed regression until the next eval run.
+    writeTextFileAtomic(resultsPath, `${JSON.stringify(output, null, 2)}\n`);
     console.log(`[eval] results: ${path.relative(repoRoot, resultsPath)}`);
     console.log(
       `[eval] runtime: profiles=${profileExecutions}; snapshot-compiles=${snapshotCompileCount}; browser-server-launches=${browserServerLaunchCount}; visual-pipelines=${visualPipelineCount}; delivery-pipelines=${deliveryPipelineCount}`
     );
 
+    runSucceeded = ok;
     if (!ok) {
       process.exitCode = 1;
     }
@@ -571,7 +614,14 @@ async function main() {
       await browserServer.close();
       sharedBrowserWsEndpoint = null;
     }
-    removePathWithRetry(evalWorkRoot);
+    // A failed run must keep its rendered pages: they are the only evidence for
+    // why a visual comparison failed, and deleting them turned every such
+    // failure into an unactionable "Diff ratio exceeded" line.
+    if (runSucceeded) {
+      removePathRecursive(evalWorkRoot);
+    } else {
+      console.log(`[eval] failing run kept its work directory for diagnosis: ${path.relative(repoRoot, evalWorkRoot)}`);
+    }
   }
 }
 

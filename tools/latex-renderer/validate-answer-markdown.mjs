@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import katex from "katex";
 import {
   createInlineMathScanner,
@@ -8,9 +7,9 @@ import {
   maskLatexCodeSegments,
   normalizeLatexParenDelimiters,
   repairSplitMathSpans
-} from "./inline-math.mjs";
-import { parseArgvFlags } from "../shared.mjs";
-import { getDefaultSubjectPack, getSnapshotActiveProfile, loadRequiredResolvedSnapshot, resolveSnapshotPath } from "./runtime-config.mjs";
+} from "./lib/inline-math.mjs";
+import { fail, isDirectInvocation, parseArgvFlags } from "../shared.mjs";
+import { getDefaultSubjectPackName, getSnapshotActiveProfile, loadRequiredResolvedSnapshot, resolveSnapshotPath } from "./lib/runtime-config.mjs";
 
 const usage = `Usage:
   npm --prefix tools/latex-renderer run validate:answer -- <answer.md> [--profile classroom|compact] [--snapshot <snapshot.json>]
@@ -28,15 +27,10 @@ Checks:
   - overly long plain-text lines (warning)
 `;
 
-function fail(message, code = 2) {
-  console.error(message);
-  process.exit(code);
-}
-
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
     stringFlags: { profile: true, snapshot: true, "subject-pack": true },
-    defaults: { profile: null, snapshot: null, subjectPack: getDefaultSubjectPack() },
+    defaults: { profile: null, snapshot: null, subjectPack: getDefaultSubjectPackName() },
     help: true,
     unknownFlag: "positional",
     positional: true
@@ -95,11 +89,8 @@ function findEnabledRule(snapshot, ruleIds) {
   return null;
 }
 
-function resolveValidationRules(snapshot) {
+export function resolveValidationRules(snapshot) {
   const subjectPackId = snapshot?.subjectPack?.assetId;
-  const choiceRuleIds = typeof subjectPackId === "string" && subjectPackId.trim().length > 0
-    ? [`${subjectPackId}.choice-answer.compact-line`]
-    : [];
   const questionRuleIds = typeof subjectPackId === "string" && subjectPackId.trim().length > 0
     ? [`${subjectPackId}.question-lead.same-line`]
     : [];
@@ -108,11 +99,16 @@ function resolveValidationRules(snapshot) {
     : ["rendering.true-latex"];
 
   return {
-    choiceAnswer: findEnabledRule(snapshot, choiceRuleIds),
+    choiceAnswer: findEnabledRule(snapshot, ["rendering.choice-answer.compact-line"]),
     questionLead: findEnabledRule(snapshot, questionRuleIds),
     trueLatex: findEnabledRule(snapshot, mathRuleIds)
   };
 }
+
+export const CHOICE_ANSWER_RULE = Object.freeze({
+  id: "rendering.choice-answer.compact-line",
+  severity: "hard"
+});
 
 function addRuleFinding(rule, message, errors, warnings) {
   if (rule?.severity === "hard") {
@@ -123,17 +119,41 @@ function addRuleFinding(rule, message, errors, warnings) {
   warnings.push(message);
 }
 
-function validateChoiceLine(line, lineNumber, rule, errors, warnings) {
+export function validateChoiceLine(line, lineNumber, rule, errors, warnings) {
   const trimmed = line.trim();
-  if (!/^\d+\s*[-\u2013\u2014]\s*\d+\s*[:\uff1a]/u.test(trimmed)) {
+  const range = trimmed.match(/^(\d+)\s*([-\u2013\u2014])\s*(\d+)\s*[:\uff1a]\s*(.*)$/u);
+  if (!range) {
     return;
   }
 
-  if (/^\d+\s*-\s*\d+\s*[:\uff1a]/u.test(trimmed)) {
-    addRuleFinding(rule, `Line ${lineNumber}: choice answer ranges must use a Chinese dash, not an ASCII hyphen.`, errors, warnings);
+  if (range[2] === "-") {
+    addRuleFinding(
+      rule,
+      `Line ${lineNumber}: choice answer ranges must use a Chinese dash, not an ASCII hyphen.`,
+      errors,
+      warnings
+    );
   }
 
-  const answerPart = trimmed.replace(/^\d+\s*[-\u2013\u2014]\s*\d+\s*[:\uff1a]\s*/u, "");
+  const start = Number(range[1]);
+  const end = Number(range[3]);
+  // Validation stays structural: which exact ranges a concrete exam uses is
+  // subject-pack data, not a renderer constant.
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end <= start) {
+    addRuleFinding(rule, `Line ${lineNumber}: invalid grouped choice range ${start}–${end}.`, errors, warnings);
+    return;
+  }
+  const answers = [...range[4].matchAll(/[A-D](?![A-Z])/gu)].map((match) => match[0]);
+  if (answers.length !== end - start + 1
+      || range[4].replace(/[A-D、，,\s]/gu, "").length > 0) {
+    addRuleFinding(
+      rule,
+      `Line ${lineNumber}: grouped choice ${start}–${end} must contain exactly ${end - start + 1} A-D answers separated by 、.`,
+      errors,
+      warnings
+    );
+  }
+  const answerPart = range[4];
   if (/[A-Z]\s+[A-Z]/.test(answerPart)) {
     addRuleFinding(rule, `Line ${lineNumber}: choice answers should use separators, not spaces between options.`, errors, warnings);
   }
@@ -246,32 +266,42 @@ function lineNumberAt(source, offset) {
 export function findStrictKatexErrors(source) {
   const findings = [];
   const normalizedSource = normalizeLatexParenDelimiters(repairSplitMathSpans(maskLatexCodeSegments(source).text));
-  const patterns = [
-    { regex: /\$\$([\s\S]+?)\$\$/g, displayMode: true },
-    { regex: /\\\[([\s\S]+?)\\\]/g, displayMode: true },
-    { regex: /(?<![\\$])\$((?:\\.|[^$])*?)(?<!\\)\$(?!\$)/g, displayMode: false }
-  ];
-  for (const { regex, displayMode } of patterns) {
-    for (const match of normalizedSource.matchAll(regex)) {
-      if (match.index === undefined) {
-        continue;
-      }
-      try {
-        katex.renderToString(match[1].trim(), {
-          displayMode,
-          throwOnError: true,
-          strict: "error",
-          fleqn: true,
-          trust: false,
-          output: "htmlAndMathml"
-        });
-      } catch (error) {
-        findings.push({
-          lineNumber: lineNumberAt(normalizedSource, match.index),
-          message: error instanceof Error ? error.message : String(error)
-        });
-      }
+  const renderStrictly = (tex, displayMode, offset, text) => {
+    try {
+      katex.renderToString(tex.trim(), {
+        displayMode,
+        throwOnError: true,
+        strict: "error",
+        fleqn: true,
+        trust: false,
+        output: "htmlAndMathml"
+      });
+    } catch (error) {
+      findings.push({
+        lineNumber: lineNumberAt(text, offset),
+        message: error instanceof Error ? error.message : String(error)
+      });
     }
+  };
+
+  // Must mirror replaceMath in render-md-latex.mjs exactly: display math
+  // first, then the shared inline scanner on the substituted text. Any other
+  // inline extraction validates documents the renderer crashes on — the
+  // scanner closes a span at the first `$`, so `$a \$ b$` leaves a dangling
+  // `\` that strict KaTeX rejects.
+  const displayFree = normalizedSource
+    .replace(/\$\$([\s\S]+?)\$\$/g, (matched, tex, offset) => {
+      renderStrictly(tex, true, offset, normalizedSource);
+      return displayMathToken(matched);
+    })
+    .replace(/\\\[([\s\S]+?)\\\]/g, (matched, tex, offset) => {
+      renderStrictly(tex, true, offset, normalizedSource);
+      return displayMathToken(matched);
+    });
+  const scanner = createInlineMathScanner(displayFree);
+  let match;
+  while ((match = scanner.next()) !== null) {
+    renderStrictly(match[2], false, match.index + match[1].length, displayFree);
   }
   return findings;
 }
@@ -287,10 +317,17 @@ function validateStrictKatex(source, rule, errors, warnings) {
   }
 }
 
+export function findExecutableRawHtml(source) {
+  // MarkdownIt renders raw HTML disabled, and fenced/inline code is literal
+  // text. Scan the code-masked source so a safe example does not become a
+  // false executable-HTML finding.
+  return maskLatexCodeSegments(source).text.match(/<\s*\/?\s*(?:script|iframe|object|embed|svg|style|link|meta)\b/iu)?.[0] ?? null;
+}
+
 function validateExecutableRawHtml(source, errors) {
-  const dangerousTag = source.match(/<\s*\/?\s*(?:script|iframe|object|embed|svg|style|link|meta)\b/iu);
+  const dangerousTag = findExecutableRawHtml(source);
   if (dangerousTag) {
-    errors.push(`Document contains executable raw HTML: ${dangerousTag[0]}.`);
+    errors.push(`Document contains executable raw HTML: ${dangerousTag}.`);
   }
 }
 
@@ -327,6 +364,7 @@ function main() {
 
   const snapshotPath = resolveSnapshotPath(options.snapshot, {
     subjectPack: options.subjectPack,
+    profile: options.profile,
     callerCwd
   });
   const snapshot = loadRequiredResolvedSnapshot(snapshotPath);
@@ -358,23 +396,30 @@ function main() {
     }
     const lineNumber = index + 1;
 
-    if (rules.choiceAnswer) {
-      validateChoiceLine(line, lineNumber, rules.choiceAnswer, errors, warnings);
-    }
+    validateChoiceLine(line, lineNumber, CHOICE_ANSWER_RULE, errors, warnings);
     if (rules.questionLead) {
       validateOrphanQuestionLead(lines, line, lineNumber, rules.questionLead, errors, warnings);
+    }
+    if (maskedLines[index] !== "" && /^\s*\d{1,3}[.．、]?\s*$/u.test(line)) {
+      addRuleFinding(
+        CHOICE_ANSWER_RULE,
+        `Line ${lineNumber}: question number must stay on the first line with its answer.`,
+        errors,
+        warnings
+      );
     }
     if (rules.trueLatex) {
       validateBacktickWrappedMath(line, lineNumber, rules.trueLatex, errors, warnings);
     }
   }
 
+  // profile IS snapshot.activeProfile (compile backfills answerRules from
+  // layout), so the snapshot.profiles lookup below only re-reads the same
+  // object; a mismatch there is a compile bug, not a case to paper over.
   validateLineLengths(
     lines,
     profile.answerRules?.maxPlainTextCjkPerLine
       ?? profile.layout?.plainTextCjkMax
-      ?? snapshot.profiles?.[profile.name]?.answerRules?.maxPlainTextCjkPerLine
-      ?? snapshot.profiles?.[profile.name]?.layout?.plainTextCjkMax
       ?? 24,
     warnings
   );
@@ -397,6 +442,6 @@ function main() {
   console.log(`Validation passed for ${path.basename(inputPath)} with profile "${profile.name}".`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isDirectInvocation(import.meta.url)) {
   main();
 }

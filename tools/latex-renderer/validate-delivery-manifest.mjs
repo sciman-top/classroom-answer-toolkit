@@ -1,19 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { parseArgvFlags, sha256Hex } from "../shared.mjs";
+import { fail, isDirectInvocation, parseArgvFlags, readJsonFile, repositoryRoot as repoRoot, sha256Hex } from "../shared.mjs";
 import { validateValueAgainstSchema } from "../rule-compiler/schema-validator.mjs";
-import { loadRequiredResolvedSnapshot } from "./runtime-config.mjs";
+import { loadRequiredResolvedSnapshot } from "./lib/runtime-config.mjs";
 
-const toolDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(toolDir, "..", "..");
 const defaultSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "delivery-manifest.schema.json");
+const snapshotSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "snapshot.schema.json");
 const placedAnswerGraphicSchemaPath = path.join(repoRoot, "prompts", "shared", "schemas", "placed-answer-graphic.schema.json");
-
-function fail(message, code = 2) {
-  console.error(message);
-  process.exit(code);
-}
 
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
@@ -25,10 +18,6 @@ function parseArgs(argv) {
 
 function resolveManifestRelativePath(filePath, manifestDir) {
   return path.isAbsolute(filePath) ? filePath : path.resolve(manifestDir, filePath);
-}
-
-function readJsonWithBom(filePath) {
-  return JSON.parse(fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/u, ""));
 }
 
 function isFile(filePath) {
@@ -50,6 +39,21 @@ function isDirectory(filePath) {
 function normalizePathForComparison(filePath) {
   const resolvedPath = path.resolve(filePath);
   return process.platform === "win32" ? resolvedPath.toLowerCase() : resolvedPath;
+}
+
+function isWithinDirectory(directoryPath, filePath) {
+  const relative = path.relative(path.resolve(directoryPath), path.resolve(filePath));
+  return relative !== ""
+    && !path.isAbsolute(relative)
+    && relative !== ".."
+    && !relative.startsWith(`..${path.sep}`);
+}
+
+function isPackageInputPath(filePath, manifestDir) {
+  const relative = path.relative(manifestDir, filePath);
+  return relative === "" || (!path.isAbsolute(relative)
+    && relative !== ".."
+    && !relative.startsWith(`..${path.sep}`));
 }
 
 function collectFilePaths(directoryPath) {
@@ -95,6 +99,12 @@ function validateFileIntegrity(errors, entry, expectedPath, label, manifestDir) 
   if (!isFile(integrityPath)) {
     errors.push(`integrity.${label}.path not found: ${entry.path}`);
     return;
+  }
+  if (label === "input") {
+    const relative = `integrity.input.path relative to its anchored delivery`;
+    if (expectedPath && !isPackageInputPath(integrityPath, manifestDir)) {
+      errors.push(`${relative} must stay inside the delivery package.`);
+    }
   }
 
   const bytes = fs.readFileSync(integrityPath);
@@ -252,9 +262,68 @@ function validateReviewMetadata(errors, manifest, manifestDir) {
     if (!reviewOutputDir || !isDirectory(reviewOutputDir)) {
       errors.push("status.reviewArtifactReady cannot be true unless review.outputDir is a directory.");
     }
-
     if (!reviewManifestPath || !isFile(reviewManifestPath)) {
       errors.push("status.reviewArtifactReady cannot be true unless review.manifestPath is a file.");
+    }
+    if (reviewOutputDir && reviewManifestPath && isDirectory(reviewOutputDir) && isFile(reviewManifestPath)) {
+      let reviewManifest;
+      try {
+        reviewManifest = readJsonFile(reviewManifestPath);
+      } catch {
+        errors.push("review.manifestPath is not valid JSON.");
+      }
+      if (reviewManifest) {
+        if (reviewManifest.kind !== "pdf-source-review") {
+          errors.push("review.manifestPath must point to a pdf-source-review manifest.");
+        }
+        if (manifest.schemaVersion === "1.0") {
+          return;
+        }
+        const outputPath = typeof manifest.output === "string"
+          ? resolveManifestRelativePath(manifest.output, manifestDir)
+          : null;
+        const reviewInputPath = typeof reviewManifest.inputPath === "string"
+          ? path.resolve(path.dirname(reviewManifestPath), reviewManifest.inputPath)
+          : null;
+        if (!outputPath || !reviewInputPath
+            || normalizePathForComparison(reviewInputPath) !== normalizePathForComparison(outputPath)) {
+          errors.push("review manifest inputPath must match the delivery PDF.");
+        } else {
+          const inputBytes = fs.readFileSync(outputPath);
+          if (reviewManifest.inputSha256 !== sha256Hex(inputBytes)
+              || reviewManifest.inputBytes !== inputBytes.byteLength) {
+            errors.push("review manifest source bytes do not match the delivery PDF.");
+          }
+        }
+        const selectedPages = reviewManifest.selectedPages;
+        if (!Array.isArray(selectedPages)
+            || !Number.isSafeInteger(reviewManifest.pageCount)
+            || reviewManifest.pageCount < 1
+            || selectedPages.length !== reviewManifest.pageCount
+            || selectedPages.some((page, index) => page !== index + 1)) {
+          errors.push("review manifest must cover every PDF page in order.");
+        }
+        if (!Array.isArray(reviewManifest.pages) || reviewManifest.pages.length === 0) {
+          errors.push("review manifest must contain page images.");
+        } else {
+          for (const [index, page] of reviewManifest.pages.entries()) {
+            const imagePath = typeof page?.imagePath === "string"
+              ? path.resolve(path.dirname(reviewManifestPath), page.imagePath)
+              : null;
+            if (!imagePath || !isFile(imagePath)
+                || !isWithinDirectory(reviewOutputDir, imagePath)) {
+              errors.push(`review manifest pages[${index}].imagePath must be a packaged file.`);
+            }
+            const textLayerPath = typeof page?.textLayerPath === "string"
+              ? path.resolve(path.dirname(reviewManifestPath), page.textLayerPath)
+              : null;
+            if (textLayerPath
+                && (!isFile(textLayerPath) || !isWithinDirectory(reviewOutputDir, textLayerPath))) {
+              errors.push(`review manifest pages[${index}].textLayerPath must be a packaged file.`);
+            }
+          }
+        }
+      }
     }
   }
 
@@ -273,6 +342,10 @@ function validateReferencedSnapshot(errors, manifest, manifestDir) {
   } catch (error) {
     errors.push(error instanceof Error ? error.message : `Resolved snapshot is not valid JSON: ${snapshotPath}`);
     return;
+  }
+
+  for (const schemaError of validateValueAgainstSchema(snapshot, snapshotSchemaPath)) {
+    errors.push(`snapshot schema: ${schemaError}`);
   }
 
   const snapshotId = snapshot.snapshotId;
@@ -355,6 +428,17 @@ export function validateDeliveryManifest(
   validateOcrMetadata(errors, manifest.ocr);
   validateReviewMetadata(errors, manifest, manifestDir);
   validateIntegrity(errors, manifest, manifestDir);
+  if (manifest.schemaVersion === "1.1") {
+    if (manifest.status?.deliveryComplete === true && manifest.status?.toolchainPassed !== true) {
+      errors.push("A complete delivery requires status.toolchainPassed=true.");
+    }
+    // Graphics assets (placement JSON / preview SVG) are copied into the
+    // package but deliberately not bound by delivery integrity: the main
+    // chain emits no graphics items and binding them needs a schema addition
+    // to the dormant answer-graphic lane. There is intentionally no "not
+    // bound by delivery integrity" check here — it used to compare those
+    // paths against a set that already contained them and could never fire.
+  }
 
   if (manifest.graphics !== undefined && !Array.isArray(manifest.graphics?.items)) {
     errors.push("graphics.items must be an array.");
@@ -373,7 +457,7 @@ export function validateDeliveryManifest(
 
       let placement;
       try {
-        placement = readJsonWithBom(placementPath);
+        placement = readJsonFile(placementPath);
       } catch {
         errors.push(`graphics.items[${index}].placementPath is not valid JSON: ${item.placementPath}`);
         continue;
@@ -395,7 +479,7 @@ export function validateDeliveryManifest(
           errors.push(`graphics.items[${index}].previewPath must match placement.previewPath.`);
         } else {
           const previewPath = resolveManifestRelativePath(item.previewPath, manifestDir);
-          if (path.resolve(previewPath) !== expectedPreviewPath) {
+          if (normalizePathForComparison(previewPath) !== normalizePathForComparison(expectedPreviewPath)) {
             errors.push(`graphics.items[${index}].previewPath must match placement.previewPath.`);
           }
 
@@ -446,7 +530,7 @@ function main() {
     fail(`Delivery manifest not found: ${manifestPath}`);
   }
 
-  const manifest = readJsonWithBom(manifestPath);
+  const manifest = readJsonFile(manifestPath);
   const errors = validateDeliveryManifest(manifest, manifestPath, schemaPath);
   if (errors.length > 0) {
     fail(`Delivery manifest validation failed for ${manifestPath}:\n${errors.map((error) => `- ${error}`).join("\n")}`, 1);
@@ -455,6 +539,6 @@ function main() {
   console.log(`Validated delivery manifest: ${manifestPath}`);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isDirectInvocation(import.meta.url)) {
   main();
 }
