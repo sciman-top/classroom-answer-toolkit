@@ -120,7 +120,7 @@ function Assert-Browser {
 }
 
 function Install-NodeDependencies {
-    foreach ($toolDirectory in @("tools/latex-renderer", "tools/ai-gateway")) {
+    foreach ($toolDirectory in @("tools/latex-renderer")) {
         Write-Host "Installing Node dependencies for $toolDirectory..."
         & npm ci --no-fund --no-audit --prefix $toolDirectory
         if ($LASTEXITCODE -ne 0) {

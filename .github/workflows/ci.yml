@@ -35,10 +35,10 @@ jobs:
           # setup also run them executed the ordinary suite twice per push.
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/setup-development.ps1 -NoInstall -SkipTests
 
-      - name: Verify gateway, renderer, and workflow contracts
+      - name: Verify answer-kernel, renderer, and workflow contracts
         shell: pwsh
         run: |
-          npm --prefix tools/ai-gateway run test:answer
+          npm --prefix tools/answer-kernel test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm --prefix tools/latex-renderer run test:render
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

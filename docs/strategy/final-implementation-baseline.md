@@ -17,7 +17,7 @@ SourceExam (PDF / DOCX)
   -> optional Teacher Acceptance
 ```
 
-主链入口为 `scripts/run-live-answer-workflow.ps1`；AI 调用由 `tools/ai-gateway/answer-request.mjs` 承担；校验、排版、DOCX/PPTX 导出、review 和 manifest 由 `tools/latex-renderer/` 承担。
+本项目直接在宿主 AI 中运行（通过 `.agents/skills/physics-*/SKILL.md` 与 `tools/answer-kernel/` 生成极简 `AnswerIR v2.0` 并编译为严格合标 Markdown），不再维护自建 `tools/ai-gateway` 云端网关；校验、排版、DOCX/PPTX 导出、review 和 manifest 由 `tools/latex-renderer/` 承担。
 
 ## Truth surfaces
 
@@ -34,7 +34,7 @@ SourceExam (PDF / DOCX)
 
 - `tools/spec-assembler`
 - `tools/rule-compiler`
-- `tools/ai-gateway`
+- `tools/answer-kernel`
 - `tools/latex-renderer`
 - renderer 内的 Tesseract.js OCR，仅作为明确请求时的辅助能力
 - App 单项目的最小 WPF 桌面壳层，Domain/Infra 已并入 App

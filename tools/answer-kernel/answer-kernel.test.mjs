@@ -11,7 +11,6 @@ import { renderAnswerIRToMarkdown } from "./render-ir-to-md.mjs";
 import { solveAndRepairQuestion } from "./solve-and-repair.mjs";
 import { buildArchiveScorecard } from "./scorecard.mjs";
 import { compileAnswerIR } from "./compile-ir.mjs";
-import { buildStructuredProbePayload } from "./probe-structured-output.mjs";
 
 test("physics-calc-verifier verifies unit conversions (kW·h, cm^3, °C, %) and catches arithmetic/dimension errors", () => {
   // Valid: t = W/P = 4.8 kW·h / 0.080 kW = 60 h
@@ -285,24 +284,4 @@ test("all golden-cases/*.json regression fixtures satisfy their expectations", (
       }
     }
   }
-});
-
-test("buildStructuredProbePayload builds strict json_schema payloads for responses and chat-completions styles", () => {
-  const resp = buildStructuredProbePayload({
-    apiStyle: "responses",
-    baseUrl: "https://example.invalid/v1/",
-    model: "test-model"
-  });
-  assert.equal(resp.url, "https://example.invalid/v1/responses");
-  assert.equal(resp.body.text.format.type, "json_schema");
-  assert.equal(resp.body.text.format.strict, true);
-
-  const chat = buildStructuredProbePayload({
-    apiStyle: "chat-completions",
-    baseUrl: "https://example.invalid/v1",
-    model: "test-model"
-  });
-  assert.equal(chat.url, "https://example.invalid/v1/chat/completions");
-  assert.equal(chat.body.response_format.type, "json_schema");
-  assert.equal(chat.body.response_format.json_schema.strict, true);
 });

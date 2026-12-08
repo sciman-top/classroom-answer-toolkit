@@ -1,4 +1,4 @@
-#requires -Version 7
+﻿#requires -Version 7
 param(
     [Parameter(Mandatory = $true)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')][string]$WorkspaceContract = "2",
@@ -261,7 +261,7 @@ try {
         Copy-Item -LiteralPath $evalResult.FullName -Destination $targetEvalPath -Force
     }
     [IO.Directory]::CreateDirectory((Join-Path $stageRoot "tools")) | Out-Null
-    foreach ($toolName in @("ai-gateway", "latex-renderer", "rule-compiler", "spec-assembler")) {
+    foreach ($toolName in @("answer-kernel", "latex-renderer", "rule-compiler", "spec-assembler")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot "tools/$toolName") -Destination (Join-Path $stageRoot "tools/$toolName") -Recurse -Force
     }
     foreach ($sharedFile in @("atomic-write.mjs", "safe-remove.mjs", "shared.mjs")) {
@@ -272,7 +272,7 @@ try {
     Get-ChildItem -LiteralPath (Join-Path $stageRoot "tools") -File -Filter "*.test.mjs" -Recurse |
         Remove-Item -Force
 
-    foreach ($toolName in @("ai-gateway", "latex-renderer")) {
+    foreach ($toolName in @("latex-renderer")) {
         Invoke-CheckedNative -FileName "npm" -Arguments @("--prefix", (Join-Path $stageRoot "tools/$toolName"), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund") -WorkingDirectory $stageRoot -FailureMessage "Unable to restore packaged $toolName dependencies."
     }
 

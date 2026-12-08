@@ -72,11 +72,12 @@ live AI 请求必须显式允许云出网，并读取本机 `.env`。仓库不�
 
 ## 核心目录
 
-- `prompts/specs/`：人类规范真源；compiled 文件由 assembler 生成。
-- `prompts/junior-physics-answer/`：规则、排版 profile 和版本 manifest；运行提示词由 `prompts/specs/compiled/` 的汇编产物承担。
-- `tools/ai-gateway/`：显式云出网的答案生成请求。
+- `prompts/specs/`：人类规范真源；compiled 文件由 assembler 生成（已冻结，不再追加散文）。
+- `prompts/junior-physics-answer/`：规则、排版 profile 和版本 manifest。
+- `.agents/skills/`：开放标准微型教学技能（宿主 AI 按题型加载）。
+- `tools/answer-kernel/`：v2 极简 `AnswerIR` 编译器、物理算术/量纲复算、单题局部修复与 `golden-cases/` 回归库。
 - `tools/rule-compiler/`：subject-pack、规则和 snapshot 编译与校验。
-- `tools/latex-renderer/`：Markdown 校验、PDF 渲染、review 页图和交付 manifest。
+- `tools/latex-renderer/`：Markdown 严格 Lint 校验、PDF 渲染、DOCX/PPTX 导出、review 页图和交付 manifest。
 - `scripts/run-live-answer-workflow.ps1`：真实原卷主链入口。
 - `src/`：单项目 WPF 应用；承载主链操作、状态展示与本机适配。
 - `eval/junior-physics-answer/`：共享 renderer/layout 合同与主产品包回归；其他学科只保留独有 case 和 subject-pack sentinel。

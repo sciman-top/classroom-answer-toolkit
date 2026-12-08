@@ -9,7 +9,6 @@
   "scripts": {
     "test": "node --test answer-kernel.test.mjs",
     "scorecard": "node scorecard.mjs",
-    "compile:ir": "node compile-ir.mjs",
-    "probe:structured": "node probe-structured-output.mjs"
+    "compile:ir": "node compile-ir.mjs"
   }
 }

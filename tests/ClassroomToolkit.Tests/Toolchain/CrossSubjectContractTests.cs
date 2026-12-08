@@ -65,10 +65,9 @@ public sealed class CrossSubjectContractTests
         var declaredVersion = File.ReadAllText(Path.Combine(root, ".node-version")).Trim();
         declaredVersion.Should().MatchRegex(@"^\d+$");
 
-        // The workflow's -UseGatewayProxy path needs Node 24+ (--use-env-proxy),
-        // so every tool package must declare the same floor as .node-version
+        // Every tool package must declare the same Node floor as .node-version
         // instead of relying on whatever happens to be on PATH.
-        foreach (var tool in new[] { "ai-gateway", "latex-renderer", "rule-compiler", "spec-assembler" })
+        foreach (var tool in new[] { "answer-kernel", "latex-renderer", "rule-compiler", "spec-assembler" })
         {
             using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(
                 root, "tools", tool, "package.json")));
