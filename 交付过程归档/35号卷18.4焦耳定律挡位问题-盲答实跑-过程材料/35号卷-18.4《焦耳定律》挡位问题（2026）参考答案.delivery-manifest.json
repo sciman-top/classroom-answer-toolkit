@@ -1,0 +1,83 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "delivery-manifest",
+  "generatedAt": "2026-12-08T03:50:55.488Z",
+  "snapshotId": "snapshot-742e5f1970115511",
+  "snapshotPath": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.snapshot.json",
+  "snapshot": {
+    "id": "snapshot-742e5f1970115511",
+    "version": "v8.23",
+    "profile": "classroom"
+  },
+  "subjectPack": "junior-physics-answer",
+  "profile": "classroom",
+  "input": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.md",
+  "output": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.pdf",
+  "review": {
+    "outputDir": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review",
+    "manifestPath": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/manifest.json",
+    "scale": "2"
+  },
+  "ocr": {
+    "status": "not-requested",
+    "pageCount": 2
+  },
+  "graphics": {
+    "items": []
+  },
+  "integrity": {
+    "algorithm": "sha256",
+    "input": {
+      "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.md",
+      "bytes": 2671,
+      "sha256": "523c3194e3180c3a3bb24ce750e2d89a6a5c48c57c9aab21f915239a056ad198"
+    },
+    "output": {
+      "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.pdf",
+      "bytes": 87021,
+      "sha256": "c50e8c18ec496e3988003d95758d1aec53514784e594ca4572ba3e7bcd7f60e4"
+    },
+    "snapshot": {
+      "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.snapshot.json",
+      "bytes": 8222,
+      "sha256": "aac757174177ce1ee340c0ecb32a3a57c26eee6b93de18e6fb7e8b877e3f09e9"
+    },
+    "reviewFiles": [
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.page-001.png",
+        "bytes": 179220,
+        "sha256": "06a9130dcd3c504548a862da2f2aa4c231ab217fd8c4d5a48ab4a835fd2ee08d"
+      },
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.page-001.text-layer.txt",
+        "bytes": 618,
+        "sha256": "e8423b7097ad116961aad5363ea44044935a5b9232e71dca7b62dc2aa974b760"
+      },
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.page-002.png",
+        "bytes": 247281,
+        "sha256": "0296f6298e3382adb900adb01ed78b8038029c708d8b0da7521b53514ec0c4c6"
+      },
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.page-002.text-layer.txt",
+        "bytes": 1028,
+        "sha256": "e8aff8d13f6da4212b0012819a9a7e8d0fbca7b44be972adf0f9ed341fd3f2fc"
+      },
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/manifest.json",
+        "bytes": 2878,
+        "sha256": "bd2ca05a1ee32857f133382c570f5a722391768e3b00b6c9f6bd40066084c95c"
+      },
+      {
+        "path": "35号卷-18.4《焦耳定律》挡位问题（2026）参考答案.review/review.html",
+        "bytes": 1878,
+        "sha256": "628eb89f9fa32ea02e5fbe9879e06b8608be77772d9f9deebe8d118dbd180eae"
+      }
+    ]
+  },
+  "status": {
+    "toolchainPassed": true,
+    "deliveryComplete": true,
+    "reviewArtifactReady": true
+  }
+}
