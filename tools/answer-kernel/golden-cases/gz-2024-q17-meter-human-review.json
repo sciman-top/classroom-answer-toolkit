@@ -1,0 +1,38 @@
+{
+  "caseId": "gz-2024-q17-meter-human-review",
+  "origin": "2024广州中考 Q17 / 22-23号卷：仪表读数歧义时显式进入人工复核清单，且正文引号与符号自动归一化",
+  "ir": {
+    "schemaVersion": "2.0",
+    "title": "物理试卷参考答案",
+    "subjectPack": "junior-physics-answer",
+    "sections": [
+      {
+        "title": "二、非选择题",
+        "kind": "non-choice",
+        "items": [
+          {
+            "number": 17,
+            "scratchpad": "图甲指针靠近 0.6A 与 0.7A 之间，存在 ±1 格视觉歧义，必须交由教师 30 秒看裁剪图确认。",
+            "needsHumanReview": true,
+            "reviewReason": "图甲电流表指针位置存在 ±1 格视觉歧义（候选 0.6 A），需教师对照高清裁剪图确认。",
+            "subQuestions": [
+              {
+                "label": "（1）",
+                "parts": [
+                  { "kind": "text", "text": "滑动变阻器\"一上一下\"接入电路，电流表示数为 $0.6\\,\\mathrm{A}$。" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "maxWarnings": 0,
+    "reviewQueueLength": 1,
+    "mustInclude": ["“一上一下”", "0.6\\,\\mathrm{A}"],
+    "mustNotInclude": ["\"一上一下\"", "视觉歧义"]
+  }
+}

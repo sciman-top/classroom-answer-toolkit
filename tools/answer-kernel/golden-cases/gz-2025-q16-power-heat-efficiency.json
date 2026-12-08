@@ -1,0 +1,107 @@
+{
+  "caseId": "gz-2025-q16-power-heat-efficiency",
+  "origin": "2025广州中考 Q16 / 35号卷挡位问题：禁用导出式 P=U^2/R，改基础公式分步 + 热效率单位换算闭合",
+  "ir": {
+    "schemaVersion": "2.0",
+    "title": "物理试卷参考答案",
+    "subjectPack": "junior-physics-answer",
+    "sections": [
+      {
+        "title": "二、非选择题",
+        "kind": "non-choice",
+        "items": [
+          {
+            "number": 16,
+            "scratchpad": "先用 I=U/R=220V/550Ω=0.4A，再用 P=UI=88W，严禁直接写 P=U^2/R。",
+            "subQuestions": [
+              {
+                "label": "（1）",
+                "parts": [{ "kind": "text", "text": "汽化。" }]
+              },
+              {
+                "label": "（2）",
+                "parts": [
+                  {
+                    "kind": "calculation",
+                    "steps": [
+                      {
+                        "latexFormula": "I=\\frac{U}{R}",
+                        "operation": "div",
+                        "givens": [
+                          { "symbol": "U", "value": 220, "unit": "V" },
+                          { "symbol": "R", "value": 550, "unit": "Ω" }
+                        ],
+                        "result": { "symbol": "I", "value": 0.4, "unit": "A" }
+                      },
+                      {
+                        "latexFormula": "P=UI",
+                        "operation": "mul",
+                        "givens": [
+                          { "symbol": "U", "value": 220, "unit": "V" },
+                          { "symbol": "I", "value": 0.4, "unit": "A" }
+                        ],
+                        "result": { "symbol": "P", "value": 88, "unit": "W" }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "（3）",
+                "parts": [
+                  {
+                    "subLabel": "①",
+                    "kind": "calculation",
+                    "steps": [
+                      {
+                        "latexFormula": "m=\\rho V",
+                        "operation": "mul",
+                        "givens": [
+                          { "symbol": "\\rho", "value": 1000, "unit": "kg/m^3", "display": "1.0\\times10^3" },
+                          { "symbol": "V", "value": 3e-5, "unit": "m^3", "display": "3.0\\times10^{-5}" }
+                        ],
+                        "result": { "symbol": "m", "value": 0.03, "unit": "kg", "display": "3.0\\times10^{-2}" }
+                      },
+                      {
+                        "latexFormula": "Q_{\\text{吸}}=cm\\Delta t",
+                        "operation": "mul",
+                        "givens": [
+                          { "symbol": "c", "value": 4200, "unit": "J/(kg·°C)", "display": "4.2\\times10^3" },
+                          { "symbol": "m", "value": 0.03, "unit": "kg", "display": "3.0\\times10^{-2}" },
+                          { "symbol": "\\Delta t", "value": 80, "unit": "°C", "display": "(100-20)" }
+                        ],
+                        "result": { "symbol": "Q_{\\text{吸}}", "value": 10080, "unit": "J", "display": "1.008\\times10^4" }
+                      }
+                    ]
+                  },
+                  {
+                    "subLabel": "②",
+                    "kind": "calculation",
+                    "steps": [
+                      {
+                        "latexFormula": "\\eta=\\frac{Q_{\\text{吸}}}{W_{\\text{电}}}",
+                        "operation": "ratio_percent",
+                        "givens": [
+                          { "symbol": "Q_{\\text{吸}}", "value": 10080, "unit": "J", "display": "1.008\\times10^4" },
+                          { "symbol": "W_{\\text{电}}", "value": 12000, "unit": "J", "display": "1.2\\times10^4" }
+                        ],
+                        "result": { "symbol": "\\eta", "value": 84, "unit": "%" }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "ok": true,
+    "maxWarnings": 0,
+    "reviewQueueLength": 0,
+    "mustInclude": ["I=\\frac{U}{R}", "P=UI", "84\\%"],
+    "mustNotInclude": ["\\frac{U^2}{R}", "严禁直接写"]
+  }
+}

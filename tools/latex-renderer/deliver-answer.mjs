@@ -20,7 +20,7 @@ const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
 const packageName = packageJson.name ?? "classroom-toolkit-latex-renderer";
 
 const usage = `Usage:
-  npm --prefix tools/latex-renderer run deliver -- <answer.md> [output.pdf] [--profile classroom|compact] [--snapshot-path <snapshot.json>] [--keep-review] [--review-scale 2] [--skip-validate] [--force]
+  npm --prefix tools/latex-renderer run deliver -- <answer.md> [output.pdf] [--profile classroom|compact] [--snapshot-path <snapshot.json>] [--keep-review] [--review-scale 2] [--strict-lint] [--skip-validate] [--force]
 
 Examples:
   npm --prefix tools/latex-renderer run deliver -- "<答案.md>"
@@ -52,6 +52,7 @@ function parseArgs(argv) {
     },
     booleanFlags: {
       "keep-review": "keepReview",
+      "strict-lint": "strictLint",
       "skip-validate": "skipValidate",
       force: "force"
     },
@@ -59,6 +60,7 @@ function parseArgs(argv) {
       profile: null,
       snapshotPath: null,
       keepReview: false,
+      strictLint: false,
       reviewScale: "2",
       skipValidate: false,
       force: false,
@@ -278,7 +280,8 @@ async function main() {
       "--profile",
       profileName,
       "--snapshot",
-      path.relative(repoRoot, snapshotPath)
+      path.relative(repoRoot, snapshotPath),
+      options.strictLint ? "--strict-lint" : ""
     ]);
   }
 

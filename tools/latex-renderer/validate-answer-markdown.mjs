@@ -8,6 +8,7 @@ import {
   normalizeLatexParenDelimiters,
   repairSplitMathSpans
 } from "./lib/inline-math.mjs";
+import { runAnswerLintRules } from "./lib/answer-lint-rules.mjs";
 import { fail, isDirectInvocation, parseArgvFlags } from "../shared.mjs";
 import { getDefaultSubjectPackName, getSnapshotActiveProfile, loadRequiredResolvedSnapshot, resolveSnapshotPath } from "./lib/runtime-config.mjs";
 
@@ -29,8 +30,9 @@ Checks:
 
 function parseArgs(argv) {
   return parseArgvFlags(argv, {
+    booleanFlags: { "strict-lint": true },
     stringFlags: { profile: true, snapshot: true, "subject-pack": true },
-    defaults: { profile: null, snapshot: null, subjectPack: getDefaultSubjectPackName() },
+    defaults: { profile: null, snapshot: null, subjectPack: getDefaultSubjectPackName(), strictLint: false },
     help: true,
     unknownFlag: "positional",
     positional: true
@@ -389,6 +391,7 @@ function main() {
     validateStrictKatex(source, rules.trueLatex, errors, warnings);
   }
 
+  const choiceRule = rules.choiceAnswer ?? CHOICE_ANSWER_RULE;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index];
     if (maskedLines[index] === "" && line.trim() !== "") {
@@ -396,13 +399,13 @@ function main() {
     }
     const lineNumber = index + 1;
 
-    validateChoiceLine(line, lineNumber, CHOICE_ANSWER_RULE, errors, warnings);
+    validateChoiceLine(line, lineNumber, choiceRule, errors, warnings);
     if (rules.questionLead) {
       validateOrphanQuestionLead(lines, line, lineNumber, rules.questionLead, errors, warnings);
     }
     if (maskedLines[index] !== "" && /^\s*\d{1,3}[.．、]?\s*$/u.test(line)) {
       addRuleFinding(
-        CHOICE_ANSWER_RULE,
+        choiceRule,
         `Line ${lineNumber}: question number must stay on the first line with its answer.`,
         errors,
         warnings
@@ -410,6 +413,16 @@ function main() {
     }
     if (rules.trueLatex) {
       validateBacktickWrappedMath(line, lineNumber, rules.trueLatex, errors, warnings);
+    }
+  }
+
+  const lintFindings = runAnswerLintRules(source);
+  for (const finding of lintFindings) {
+    const formatted = `[${finding.ruleId}] Line ${finding.line}: ${finding.message} (Hint: ${finding.fixHint})`;
+    if (options.strictLint && finding.severity === "error") {
+      errors.push(formatted);
+    } else {
+      warnings.push(formatted);
     }
   }
 

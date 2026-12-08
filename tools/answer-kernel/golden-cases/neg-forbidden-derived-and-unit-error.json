@@ -1,0 +1,48 @@
+{
+  "caseId": "neg-forbidden-derived-and-unit-error",
+  "origin": "负向回归：同时拦截禁用导出式 R=U^2/P 与算术/量纲不闭合",
+  "ir": {
+    "schemaVersion": "2.0",
+    "title": "物理试卷参考答案",
+    "subjectPack": "junior-physics-answer",
+    "sections": [
+      {
+        "title": "二、非选择题",
+        "kind": "non-choice",
+        "items": [
+          {
+            "number": 18,
+            "subQuestions": [
+              {
+                "label": "（1）",
+                "parts": [
+                  {
+                    "kind": "calculation",
+                    "steps": [
+                      {
+                        "latexFormula": "R=\\frac{U^2}{P}",
+                        "operation": "div",
+                        "givens": [
+                          { "symbol": "U", "value": 220, "unit": "V", "power": 2 },
+                          { "symbol": "P", "value": 550, "unit": "W" }
+                        ],
+                        "result": { "symbol": "R", "value": 44, "unit": "Ω" }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "expect": {
+    "ok": false,
+    "expectedErrorRuleIds": [
+      "physics.arithmetic-mismatch",
+      "physics.forbidden-derived-formula"
+    ]
+  }
+}
