@@ -12,6 +12,34 @@ Set-StrictMode -Version Latest
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 Set-Location $repoRoot
+
+# The gate itself must fail closed on toolchain drift: npm only warns on the
+# engines field, so a machine pinned to an older Node major would otherwise run
+# every step silently out of contract after a plain git pull.
+function Assert-NodeRuntime {
+    $requiredNodeVersion = (Get-Content -LiteralPath (Join-Path $repoRoot ".node-version") -Raw).Trim()
+    if ($requiredNodeVersion -notmatch '^\d+') {
+        throw "The repo .node-version must start with a Node.js major version, got '$requiredNodeVersion'."
+    }
+    $requiredNodeMajor = $Matches[0]
+
+    if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+        throw "Node.js is missing but the gate pins major $requiredNodeMajor; run scripts/setup-development.ps1 to install the pinned toolchain."
+    }
+
+    $nodeVersion = (& node --version | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "node --version failed; the local Node.js runtime is broken."
+    }
+    if ($nodeVersion -notmatch "^v$requiredNodeMajor\.") {
+        throw ("Node.js {0}.x is required by .node-version but found {1}; run scripts/setup-development.ps1 to install the pinned toolchain." -f $requiredNodeMajor, $nodeVersion)
+    }
+
+    Write-Host ("Node runtime: {0} (required major {1})" -f $nodeVersion, $requiredNodeMajor)
+}
+
+Assert-NodeRuntime
+
 $totalStopwatch = [Diagnostics.Stopwatch]::StartNew()
 $executedSteps = [Collections.Generic.List[string]]::new()
 
