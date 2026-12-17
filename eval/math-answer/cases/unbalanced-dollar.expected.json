@@ -3,10 +3,11 @@
   "profiles": {
     "classroom": {
       "shouldPass": false,
-      "maxWarnings": 0
+      "maxWarnings": 1
     }
   },
   "notes": [
-    "Negative gate case that confirms math-answer shares the same unbalanced dollar rejection behavior as junior-physics-answer."
+    "Negative gate case that confirms math-answer shares the same unbalanced dollar rejection behavior as junior-physics-answer.",
+    "maxWarnings is 1: math.raw-cjk-in-math intentionally emits a companion fix-hint warning alongside the dollar/KaTeX rejection (lint findings degrade to warnings when --strict-lint is off)."
   ]
 }

@@ -3,14 +3,15 @@
   "profiles": {
     "classroom": {
       "shouldPass": false,
-      "maxWarnings": 0
+      "maxWarnings": 1
     },
     "compact": {
       "shouldPass": false,
-      "maxWarnings": 0
+      "maxWarnings": 1
     }
   },
   "notes": [
-    "Direct CJK punctuation in a LaTeX math fence must fail before KaTeX rendering."
+    "Direct CJK punctuation in a LaTeX math fence must fail before KaTeX rendering.",
+    "maxWarnings is 1: math.raw-cjk-in-math intentionally emits a companion fix-hint warning alongside the KaTeX rejection (lint findings degrade to warnings when --strict-lint is off)."
   ]
 }
